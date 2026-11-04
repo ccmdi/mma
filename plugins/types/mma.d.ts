@@ -5974,213 +5974,125 @@ declare function usePluginState<T>(pluginId: string, key: string, initial: T | (
 /** @unstable */
 export type PanoDestination = string | google.maps.LatLngLiteral;
 /** @unstable */
+export type PanoViewer = Pick<Viewer, keyof Viewer>;
+/** @unstable */
 export type PanoFrame = CameraFrame & {
     zoom?: number;
 };
 /** @unstable */
-export type PanoEvent = "pov_changed" | "zoom_changed" | "links_changed" | "status_changed" | "pano_changed";
-/** @unstable */
-export type PanoViewer = ReturnType<typeof createPano>;
-/** Create an independent pano viewer with its own camera, requests, listeners and mounts. */
-declare function createPano(): {
-    /** Resolve and show a location's pano, optionally hidden until it loads; cancelled when overtaken. The value is the pano put on screen, null when sent to coordinates. */
-    show: (loc: Location, { concealUntilReady }?: {
-        concealUntilReady?: boolean;
-    }) => Promise<Ok<string | null> | Cancelled>;
-    /** Move to a pano id or position now, optionally setting the camera, overtaking pending requests. */
-    jump: (to: PanoDestination, frame?: PanoFrame) => void;
-    /** Step to the linked pano nearest the camera heading, or its reverse. */
-    step: (direction: "forward" | "backward") => boolean;
-    /** Jump to the nearest official pano ahead of the camera, turned by `headingOffset` degrees. */
-    jumpAhead: (headingOffset: number) => Promise<boolean>;
-    /** Stage a location's pano while nothing newer is pending, so a later show is instant. */
-    preload: (loc: Location) => Promise<void>;
-    /** Rebuild a stuck viewer in place, keeping its pano and camera. */
-    reload: (fallback: google.maps.LatLngLiteral) => void;
-    /** Whether the viewer has been created. */
+export type PanoEvent = "pov_changed" | "zoom_changed" | "links_changed" | "status_changed" | "pano_changed" | "loaded";
+/** An independent viewer with its own camera, requests, listeners and mounts. */
+declare class Viewer {
+    private readonly container;
+    private readonly options;
+    private native;
+    private readonly moves;
+    private activeTurn;
+    private readonly jumpsAhead;
+    private readonly subscribers;
+    private listeners;
+    private readonly mounts;
+    private containerObserver;
+    private resizeFrame;
+    private lock;
+    private readonly initialization;
+    private readonly loading;
+    constructor();
+    /** Wait for the viewer to initialize. */
+    ready: () => Promise<PanoViewer>;
     exists: () => boolean;
-    /** Whether the viewer has finished loading its current pano. */
     isLoaded: () => boolean;
-    /** The current pano id, or null before one loads. */
     panoId: () => string | null;
-    /** The current pano's position, or null before one loads. */
     position: () => google.maps.LatLngLiteral | null;
-    /** The camera heading and pitch. */
-    pov: () => CameraFrame;
-    /** The viewer's display zoom. */
-    zoom: () => number;
-    /** The current pano's navigable links. */
-    links: () => google.maps.StreetViewLink[];
-    /** The camera in the stored zoom domain, zeroed without a viewer. */
-    captureView: () => LocationPOV;
-    /** The viewer read back into Location fields, or null until it has a position. */
-    capture: () => PanoCapture | null;
-    /** Freeze the live camera for an offscreen render; throws until a pano is ready. */
-    snapshot: () => PanoView;
-    /** The live WebGL scene canvas, or null before the first render. */
-    canvas: () => HTMLCanvasElement | null;
-    /** Cover-crop the live frame into an exact image, or null until real imagery renders. */
-    captureImage: (width: number, height: number) => HTMLCanvasElement | null;
-    /** Reserve a camera move across an async wait; it lands only if nothing moved the pano since. */
-    reserveLook: () => (frame: PanoFrame) => boolean;
-    /** The view held relative to each pano's camera frame while the viewport is locked, or null. */
+    /** The camera offset held relative to each pano, or null while unlocked. */
     lockedView: () => (CameraFrame & {
         zoom?: number;
     } & {
         zoom: number;
     }) | null;
-    /** Turn the camera to the locked view on the current pano. */
-    applyLock: () => Promise<void>;
-    /** Lock the viewport to the current view, or release the lock. True when it is now locked. */
-    toggleLock: () => Promise<boolean>;
-    /** The viewer's zoom scale: stored against display zoom, and its steps. */
-    zoomScale: {
+    readonly zoomScale: {
         range: {
             min: -3;
             max: 4;
         };
-        /** Stored -> live pano zoom: 0 (unset) renders fully zoomed out for the current viewport. */
+        /** Stored zero renders fully zoomed out. */
         display: (stored: number) => number;
-        /** Live -> stored pano zoom: the fully-out floor collapses to 0 (unset); partial zooms persist. */
+        /** Fully zoomed out is stored as zero. */
         stored: (display: number) => number;
-        /** One zoom step in: fully-out returns to 0, then the 0..4 grid. */
         in: (z: number) => number;
-        /** One zoom step out: down the grid to 0, then fully out. */
         out: (z: number) => number;
     };
-    /** Nudge heading and pitch by a delta, keeping pitch in range. */
+    private resolve;
+    private get viewer();
+    private root;
+    private look;
+    private move;
+    private isAt;
+    private build;
+    private emit;
+    private clearViewer;
+    /** Listen across viewer rebuilds; loaded also fires when showing a pano already on screen. */
+    on: (event: PanoEvent, fn: () => void) => (() => void);
+    private conceal;
+    private reveal;
+    private revealWhenReady;
+    private resize;
+    /** Move immediately, overtaking pending shows and reserved camera moves. */
+    jump: (to: PanoDestination, frame?: PanoFrame) => boolean;
+    /** Resolve and show a location, returning its resolved pano id or null for coordinates; overtaken shows are cancelled. */
+    show: (loc: Location, { concealUntilReady }?: {
+        concealUntilReady?: boolean;
+    }) => Promise<Ok<string | null> | Cancelled>;
+    /** Warm a location while no newer show or movement has intervened. */
+    preload: (loc: Location) => Promise<void>;
+    /** Rebuild the viewer in place, preserving its pano and camera. */
+    reload: (fallback: google.maps.LatLngLiteral) => void;
+    links: () => google.maps.StreetViewLink[];
+    /** Walk the linked pano closest to the camera heading or its reverse. */
+    step: (direction: "forward" | "backward") => boolean;
+    /** Find the nearest official pano ahead of the camera, turned by the given offset. */
+    jumpAhead: (headingOffset: number) => Promise<boolean>;
+    pov: () => CameraFrame;
+    zoom: () => number;
+    /** Read the camera with zoom converted to the stored scale. */
+    captureView: () => LocationPOV;
+    /** Read the current position and stored camera, or null before a position loads. */
+    capture: () => PanoCapture | null;
+    /** Freeze the live camera for offscreen rendering; throws before a pano is ready. */
+    snapshot: () => PanoView;
+    canvas: () => HTMLCanvasElement | null;
+    /** Cover-crop the live imagery, returning null before real imagery renders. */
+    captureImage: (width: number, height: number) => HTMLCanvasElement | null;
+    /** Reserve a camera move that lands only while nothing newer has moved the pano. */
+    reserveLook: () => (frame: PanoFrame) => boolean;
+    private frameOf;
+    /** Apply the locked camera offset to the current pano. */
+    applyLock: () => Promise<void>;
+    toggleLock: () => Promise<boolean>;
     nudge: (dHeading: number, dPitch: number) => void;
-    /** Animate the camera to a frame, replacing any turn in progress. */
     turnTo: (target: CameraFrame) => void;
-    /** Face north keeping the pitch, or look straight down zoomed out when already within two degrees of north. */
+    /** Face north, or look straight down zoomed out when already facing north. */
     pointNorth: () => void;
     /** Face the linked road nearest the camera heading. */
     faceRoad: () => void;
-    /** Turn to face the opposite direction. */
     turnAround: () => void;
-    /** Turn to the next linked road clockwise from the camera. */
+    /** Face the next linked road clockwise from the camera. */
     turnToNextLink: () => void;
-    /** Step the zoom in. */
-    zoomIn: () => void;
-    /** Step the zoom out. */
-    zoomOut: () => void;
-    /** Zoom fully out. */
-    resetZoom: () => void;
-    /** Listen to a viewer event, across viewer rebuilds; returns an unsubscribe. */
-    on: (event: PanoEvent, fn: () => void) => () => void;
-    /** Apply display options to the viewer. */
+    zoomIn: () => void | undefined;
+    zoomOut: () => void | undefined;
+    resetZoom: () => void | undefined;
     configure: (options: google.maps.StreetViewPanoramaOptions) => void;
-    /** Hide the viewer. */
-    hide: () => void;
-    /** Parent the viewer into a container; the newest mount wins until released. */
-    mount: (target: HTMLElement) => () => void;
-    /** Draw the crosshair over the viewer; returns a remove. */
-    showCrosshair: () => () => void;
-    /** Show a toast anchored over the viewer. */
+    hide: () => void | undefined;
+    private attachToTopMount;
+    /** Borrow the viewer container until released; the newest mount wins. */
+    mount: (target: HTMLElement) => (() => void);
+    showCrosshair: () => (() => void);
     toast: (message: string, durationMs: number) => void;
-    /** Release the viewer, its container and every listener; the instance is unusable afterwards. */
+    /** Release the viewer and every listener, making this instance unusable. */
     dispose: () => void;
-};
+}
 /** The app's default pano viewer. @api @unstable */
-declare const Pano: {
-    /** Resolve and show a location's pano, optionally hidden until it loads; cancelled when overtaken. The value is the pano put on screen, null when sent to coordinates. @unstable */
-    show: (loc: Location, { concealUntilReady }?: {
-        concealUntilReady?: boolean;
-    }) => Promise<Ok<string | null> | Cancelled>;
-    /** Move to a pano id or position now, optionally setting the camera, overtaking pending requests. @unstable */
-    jump: (to: PanoDestination, frame?: PanoFrame) => void;
-    /** Step to the linked pano nearest the camera heading, or its reverse. @unstable */
-    step: (direction: "forward" | "backward") => boolean;
-    /** Jump to the nearest official pano ahead of the camera, turned by `headingOffset` degrees. @unstable */
-    jumpAhead: (headingOffset: number) => Promise<boolean>;
-    /** Stage a location's pano while nothing newer is pending, so a later show is instant. @unstable */
-    preload: (loc: Location) => Promise<void>;
-    /** Rebuild a stuck viewer in place, keeping its pano and camera. @unstable */
-    reload: (fallback: google.maps.LatLngLiteral) => void;
-    /** Whether the viewer has been created. @unstable */
-    exists: () => boolean;
-    /** Whether the viewer has finished loading its current pano. @unstable */
-    isLoaded: () => boolean;
-    /** The current pano id, or null before one loads. @unstable */
-    panoId: () => string | null;
-    /** The current pano's position, or null before one loads. @unstable */
-    position: () => google.maps.LatLngLiteral | null;
-    /** The camera heading and pitch. @unstable */
-    pov: () => CameraFrame;
-    /** The viewer's display zoom. @unstable */
-    zoom: () => number;
-    /** The current pano's navigable links. @unstable */
-    links: () => google.maps.StreetViewLink[];
-    /** The camera in the stored zoom domain, zeroed without a viewer. @unstable */
-    captureView: () => LocationPOV;
-    /** The viewer read back into Location fields, or null until it has a position. @unstable */
-    capture: () => PanoCapture | null;
-    /** Freeze the live camera for an offscreen render; throws until a pano is ready. @unstable */
-    snapshot: () => PanoView;
-    /** The live WebGL scene canvas, or null before the first render. @unstable */
-    canvas: () => HTMLCanvasElement | null;
-    /** Cover-crop the live frame into an exact image, or null until real imagery renders. @unstable */
-    captureImage: (width: number, height: number) => HTMLCanvasElement | null;
-    /** Reserve a camera move across an async wait; it lands only if nothing moved the pano since. @unstable */
-    reserveLook: () => (frame: PanoFrame) => boolean;
-    /** The view held relative to each pano's camera frame while the viewport is locked, or null. @unstable */
-    lockedView: () => (CameraFrame & {
-        zoom?: number;
-    } & {
-        zoom: number;
-    }) | null;
-    /** Turn the camera to the locked view on the current pano. @unstable */
-    applyLock: () => Promise<void>;
-    /** Lock the viewport to the current view, or release the lock. True when it is now locked. @unstable */
-    toggleLock: () => Promise<boolean>;
-    /** The viewer's zoom scale: stored against display zoom, and its steps. @unstable */
-    zoomScale: {
-        range: {
-            min: -3;
-            max: 4;
-        };
-        /** Stored -> live pano zoom: 0 (unset) renders fully zoomed out for the current viewport. */
-        display: (stored: number) => number;
-        /** Live -> stored pano zoom: the fully-out floor collapses to 0 (unset); partial zooms persist. */
-        stored: (display: number) => number;
-        /** One zoom step in: fully-out returns to 0, then the 0..4 grid. */
-        in: (z: number) => number;
-        /** One zoom step out: down the grid to 0, then fully out. */
-        out: (z: number) => number;
-    };
-    /** Nudge heading and pitch by a delta, keeping pitch in range. @unstable */
-    nudge: (dHeading: number, dPitch: number) => void;
-    /** Animate the camera to a frame, replacing any turn in progress. @unstable */
-    turnTo: (target: CameraFrame) => void;
-    /** Face north keeping the pitch, or look straight down zoomed out when already within two degrees of north. @unstable */
-    pointNorth: () => void;
-    /** Face the linked road nearest the camera heading. @unstable */
-    faceRoad: () => void;
-    /** Turn to face the opposite direction. @unstable */
-    turnAround: () => void;
-    /** Turn to the next linked road clockwise from the camera. @unstable */
-    turnToNextLink: () => void;
-    /** Step the zoom in. @unstable */
-    zoomIn: () => void;
-    /** Step the zoom out. @unstable */
-    zoomOut: () => void;
-    /** Zoom fully out. @unstable */
-    resetZoom: () => void;
-    /** Listen to a viewer event, across viewer rebuilds; returns an unsubscribe. @unstable */
-    on: (event: PanoEvent, fn: () => void) => () => void;
-    /** Apply display options to the viewer. @unstable */
-    configure: (options: google.maps.StreetViewPanoramaOptions) => void;
-    /** Hide the viewer. @unstable */
-    hide: () => void;
-    /** Parent the viewer into a container; the newest mount wins until released. @unstable */
-    mount: (target: HTMLElement) => () => void;
-    /** Draw the crosshair over the viewer; returns a remove. @unstable */
-    showCrosshair: () => () => void;
-    /** Show a toast anchored over the viewer. @unstable */
-    toast: (message: string, durationMs: number) => void;
-    /** Release the viewer, its container and every listener; the instance is unusable afterwards. @unstable */
-    dispose: () => void;
-};
+declare const Pano: PanoViewer;
 
 /** Build the provider run list for enrichment, narrowed to `enrichFields` and the fields they
  *  read. Fields not offered in the enrichment settings are always included. @api @unstable */

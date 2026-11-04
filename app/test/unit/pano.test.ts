@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Pano } from "@/bindings.gen";
+import { act, createElement } from "react";
+import { mount } from "./fixtures/harness";
+import type { PanoViewer } from "@/lib/sv/pano";
+import type { Location, Pano } from "@/bindings.gen";
 import { LocationFlag } from "@/bindings.consts";
 import { createLocation } from "@/types";
 import { Cancelled, Ok } from "@/types/util";
@@ -11,6 +14,8 @@ const sv = vi.hoisted(() => {
 		status = "OK";
 		povState = { heading: 0, pitch: 0 };
 		zoomValue = 0;
+		positionState: { lat: number; lng: number } | null = null;
+		linkState: google.maps.StreetViewLink[] = [];
 		listeners = new Map<string, Set<() => void>>();
 		setPano = vi.fn((id: string) => {
 			this.pano = id;
@@ -32,7 +37,9 @@ const sv = vi.hoisted(() => {
 			return this.status;
 		}
 		getPosition() {
-			return null;
+			const at = this.positionState;
+			if (!at) return null;
+			return { lat: () => at.lat, lng: () => at.lng, toJSON: () => ({ ...at }) };
 		}
 		getPov() {
 			return this.povState;
@@ -41,7 +48,7 @@ const sv = vi.hoisted(() => {
 			return this.zoomValue;
 		}
 		getLinks() {
-			return [];
+			return this.linkState;
 		}
 		addListener(event: string, fn: () => void) {
 			const set = this.listeners.get(event) ?? new Set();
@@ -53,22 +60,35 @@ const sv = vi.hoisted(() => {
 			for (const fn of [...(this.listeners.get(event) ?? [])]) fn();
 		}
 	}
-	return { FakePano, instances: [] as InstanceType<typeof FakePano>[] };
+	return {
+		FakePano,
+		instances: [] as InstanceType<typeof FakePano>[],
+		options: [] as google.maps.StreetViewPanoramaOptions[],
+	};
 });
 const lookup = vi.hoisted(() => ({
 	resolve: vi.fn(),
 	lookup: vi.fn(),
+	metadata: vi.fn(),
+	load: vi.fn<() => Promise<void>>(),
+	offset: vi.fn(),
 }));
 
 vi.mock("@/lib/sv/opensv", () => ({
+	loadOpenSV: () => lookup.load(),
 	google: {
 		maps: {
-			StreetViewPanorama: function () {
+			StreetViewPanorama: function (
+				_container: HTMLElement,
+				options: google.maps.StreetViewPanoramaOptions,
+			) {
+				sv.options.push(options);
 				const viewer = new sv.FakePano();
 				sv.instances.push(viewer);
 				return viewer;
 			},
 			event: { trigger: () => {} },
+			geometry: { spherical: { computeOffset: lookup.offset } },
 		},
 	},
 }));
@@ -76,9 +96,27 @@ vi.mock("@/lib/sv/opensvPatch", () => ({ patchOpenSV: () => {}, setPanoHovered: 
 vi.mock("@/lib/sv/streetView", async (original) => ({
 	StreetView: {
 		...(await original<typeof import("@/lib/sv/streetView")>()).StreetView,
-		...lookup,
+		resolve: lookup.resolve,
+		lookup: lookup.lookup,
+		metadata: lookup.metadata,
 	},
 }));
+const session = vi.hoisted(() => ({
+	pano: null as PanoViewer | null,
+	open: null as { location: Location; layer: object } | null,
+	edit: vi.fn(),
+	trail: { reset: vi.fn(), clear: vi.fn(), push: vi.fn(), face: vi.fn() },
+}));
+vi.mock("@/lib/hooks/usePano", () => ({ usePano: () => session.pano }));
+vi.mock("@/store/editor", () => ({
+	Editor: {
+		use: (select: (s: { open: typeof session.open }) => unknown) => select(session),
+		draft: () => ({ edit: session.edit }),
+		trail: session.trail,
+	},
+}));
+vi.mock("@/components/editor/location/PanoControls", () => ({ sendHideCar: () => {} }));
+
 const gpu = vi.hoisted(() => ({ releaseWebglContexts: vi.fn() }));
 vi.mock("@/lib/render/webglContexts", () => gpu);
 
@@ -101,6 +139,7 @@ function deferred<T>() {
 async function freshPano() {
 	vi.resetModules();
 	const { Pano: pano } = await import("@/lib/sv/pano");
+	await pano.ready();
 	const host = document.createElement("div");
 	pano.mount(host);
 	return { pano, surface: host.firstElementChild as HTMLElement };
@@ -138,7 +177,14 @@ const live = () => sv.instances[sv.instances.length - 1];
 
 beforeEach(() => {
 	sv.instances.length = 0;
+	sv.options.length = 0;
 	lookup.resolve.mockReset();
+	lookup.load.mockResolvedValue(undefined);
+	lookup.lookup.mockReset();
+	lookup.metadata.mockReset();
+	lookup.offset.mockReset();
+	session.edit.mockClear();
+	for (const spy of Object.values(session.trail)) spy.mockClear();
 	vi.stubGlobal(
 		"ResizeObserver",
 		class {
@@ -377,6 +423,7 @@ describe("mounting", () => {
 	it("lives in the newest container and returns to the previous one on release", async () => {
 		vi.resetModules();
 		const { Pano: pano } = await import("@/lib/sv/pano");
+		await pano.ready();
 		const editor = document.createElement("div");
 		const game = document.createElement("div");
 		const releaseEditor = pano.mount(editor);
@@ -392,6 +439,7 @@ describe("mounting", () => {
 	it("stays put when an older container releases first", async () => {
 		vi.resetModules();
 		const { Pano: pano } = await import("@/lib/sv/pano");
+		await pano.ready();
 		const editor = document.createElement("div");
 		const game = document.createElement("div");
 		const releaseEditor = pano.mount(editor);
@@ -405,19 +453,19 @@ describe("independent viewers", () => {
 	it("moves only the viewer it was asked to move", async () => {
 		vi.resetModules();
 		const { createPano } = await import("@/lib/sv/pano");
-		const editor = createPano();
-		const game = createPano();
+		const editor = await createPano().ready();
+		const game = await createPano().ready();
 		editor.jump("EDITOR");
 		game.jump("GAME");
 		expect(editor.panoId()).toBe("EDITOR");
 		expect(game.panoId()).toBe("GAME");
-		expect(sv.instances).toHaveLength(2);
+		expect(sv.instances).toHaveLength(3);
 	});
 
 	it("leaves its container and listeners behind when disposed", async () => {
 		vi.resetModules();
 		const { createPano } = await import("@/lib/sv/pano");
-		const viewer = createPano();
+		const viewer = await createPano().ready();
 		const host = document.createElement("div");
 		const heard = vi.fn();
 		viewer.mount(host);
@@ -444,10 +492,166 @@ describe("GPU contexts", () => {
 	it("releases its WebGL context when disposed", async () => {
 		vi.resetModules();
 		const { createPano } = await import("@/lib/sv/pano");
-		const viewer = createPano();
+		const viewer = await createPano().ready();
 		viewer.jump("A");
 		gpu.releaseWebglContexts.mockClear();
 		viewer.dispose();
 		expect(gpu.releaseWebglContexts).toHaveBeenCalledOnce();
+	});
+});
+
+describe("editor pano sessions", () => {
+	async function open(location: Location, pano: PanoViewer) {
+		session.pano = pano;
+		session.open = { location, layer: {} };
+		const { usePanoSession } = await import("@/components/editor/location/usePanoSession");
+		function Session() {
+			usePanoSession();
+			return null;
+		}
+		const mounted = mount(createElement(Session));
+		await act(async () => {});
+		return mounted;
+	}
+
+	it.each([LocationFlag.None, LocationFlag.LoadAsPanoId])(
+		"opens and reopens at the live position without a Google status event (flags %s)",
+		async (flags) => {
+			const { pano } = await freshPano();
+			pano.jump("A");
+			live().positionState = { lat: 12, lng: 34 };
+			const status = vi.fn();
+			pano.on("status_changed", status);
+			lookup.resolve.mockResolvedValue(resolved("A"));
+			const first = await open({ ...loc("A"), flags, heading: 75 }, pano);
+			expect(session.edit).toHaveBeenLastCalledWith({ panoId: "A", lat: 12, lng: 34 });
+			expect(session.trail.push).toHaveBeenLastCalledWith(34, 12);
+			expect(session.trail.face).toHaveBeenLastCalledWith(75);
+			first.unmount();
+			session.edit.mockClear();
+			const second = await open({ ...loc("A"), flags }, pano);
+			expect(session.edit).toHaveBeenCalledExactlyOnceWith({ panoId: "A", lat: 12, lng: 34 });
+			expect(status).not.toHaveBeenCalled();
+			second.unmount();
+		},
+	);
+
+	it("feeds a newly loaded pano and subsequent walks into the draft and trail, then unsubscribes", async () => {
+		const { pano } = await freshPano();
+		live().status = "ZERO_RESULTS";
+		lookup.resolve.mockResolvedValue(resolved("A"));
+		const mounted = await open(loc("A"), pano);
+		expect(session.edit).not.toHaveBeenCalled();
+		live().positionState = { lat: 12, lng: 34 };
+		live().status = "OK";
+		live().emit("status_changed");
+		expect(session.edit).toHaveBeenLastCalledWith({ panoId: "A", lat: 12, lng: 34 });
+		live().pano = "WALK";
+		live().positionState = { lat: 56, lng: 78 };
+		live().emit("status_changed");
+		expect(session.edit).toHaveBeenLastCalledWith({ panoId: "WALK", lat: 56, lng: 78 });
+		expect(session.trail.push.mock.calls).toEqual([
+			[34, 12],
+			[78, 56],
+		]);
+		mounted.unmount();
+		live().emit("status_changed");
+		expect(session.edit).toHaveBeenCalledTimes(2);
+		expect(session.trail.clear).toHaveBeenCalledOnce();
+	});
+});
+
+describe("viewer readiness", () => {
+	it("does not create a viewer after being disposed during opensv loading", async () => {
+		const loading = deferred<void>();
+		lookup.load.mockReturnValue(loading.promise);
+		vi.resetModules();
+		const { Pano: pano } = await import("@/lib/sv/pano");
+		pano.dispose();
+		loading.resolve();
+		await expect(pano.ready()).rejects.toThrow("disposed");
+		expect(sv.instances).toHaveLength(0);
+	});
+
+	it("creates the viewer when opensv loads, before any movement, and retains early configuration", async () => {
+		const loading = deferred<void>();
+		lookup.load.mockReturnValue(loading.promise);
+		vi.resetModules();
+		const { Pano: pano } = await import("@/lib/sv/pano");
+		pano.configure({ clickToGo: false });
+		expect(pano.exists()).toBe(false);
+		loading.resolve();
+		await pano.ready();
+		expect(pano.exists()).toBe(true);
+		expect(sv.instances).toHaveLength(1);
+		expect(live().setPano).not.toHaveBeenCalled();
+		expect(sv.options[0].clickToGo).toBe(false);
+	});
+
+	it("releases a show still resolving when disposed", async () => {
+		const { pano } = await freshPano();
+		const pending = deferred<Pano | null>();
+		lookup.resolve.mockReturnValue(pending.promise);
+		const shown = pano.show(loc("A"));
+		const native = live();
+		pano.dispose();
+		pending.resolve(resolved("A"));
+		await expect(shown).resolves.toEqual(new Cancelled());
+		expect(native.setPano).not.toHaveBeenCalled();
+	});
+});
+
+describe("navigation and locking", () => {
+	it("steps along the closest link in either direction", async () => {
+		const { pano } = await freshPano();
+		pano.jump("A", { heading: 350, pitch: 0 });
+		live().linkState = [
+			{ pano: "NORTH", heading: 10, description: "" },
+			{ pano: "SOUTH", heading: 180, description: "" },
+		];
+		expect(pano.step("forward")).toBe(true);
+		expect(pano.panoId()).toBe("NORTH");
+		expect(pano.step("backward")).toBe(true);
+		expect(pano.panoId()).toBe("SOUTH");
+	});
+
+	it.each([LocationFlag.None, LocationFlag.LoadAsPanoId])(
+		"jumps ahead using the lookup's destination (flags %s)",
+		async (flags) => {
+			const { pano } = await freshPano();
+			live().positionState = { lat: 1, lng: 2 };
+			lookup.offset.mockReturnValue({ lat: () => 3, lng: () => 4 });
+			lookup.lookup.mockResolvedValueOnce({ ...loc("A"), flags });
+			expect(await pano.jumpAhead(90)).toBe(true);
+			if (flags === LocationFlag.LoadAsPanoId) expect(live().setPano).toHaveBeenCalledWith("A");
+			else expect(live().setPosition).toHaveBeenCalledWith({ lat: 1, lng: 2 });
+		},
+	);
+
+	it("drops a jump ahead overtaken during its lookup", async () => {
+		const { pano } = await freshPano();
+		live().positionState = { lat: 1, lng: 2 };
+		lookup.offset.mockReturnValue({ lat: () => 3, lng: () => 4 });
+		const found = deferred<Location | null>();
+		lookup.lookup.mockReturnValueOnce(found.promise);
+		const ahead = pano.jumpAhead(90);
+		await Promise.resolve();
+		pano.jump("NEWER");
+		found.resolve(loc("A"));
+		await expect(ahead).resolves.toBe(false);
+		expect(pano.panoId()).toBe("NEWER");
+	});
+
+	it("applies the lock on native pano changes without an editor session", async () => {
+		const { pano } = await freshPano();
+		lookup.metadata.mockResolvedValueOnce([{ cameraFrame: { heading: 10, pitch: 2 } }]);
+		pano.jump("LOCK_A", { heading: 40, pitch: 5, zoom: 2 });
+		expect(await pano.toggleLock()).toBe(true);
+		lookup.metadata.mockResolvedValueOnce([{ cameraFrame: { heading: 100, pitch: -1 } }]);
+		live().pano = "LOCK_B";
+		live().emit("pano_changed");
+		await vi.waitFor(() => expect(pano.pov()).toEqual({ heading: 130, pitch: 2 }));
+		expect(pano.zoom()).toBe(2);
+		expect(await pano.toggleLock()).toBe(false);
 	});
 });

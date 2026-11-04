@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { getSettings } from "@/store/settings";
-import { loadOpenSV, google } from "@/lib/sv/opensv";
 import { sendHideCar } from "./PanoControls";
 import { usePano } from "@/lib/hooks/usePano";
 import { Editor } from "@/store/editor";
@@ -25,8 +24,7 @@ export function usePanoSession() {
 		let cancelled = false;
 		const settle = debounce(() => Editor.trail.face(pano.pov().heading), VIEW_SETTLE_MS);
 
-		const offStatus = pano.on("status_changed", () => {
-			if (!pano.isLoaded()) return;
+		const offStatus = pano.on("loaded", () => {
 			const panoId = pano.panoId();
 			const position = pano.position();
 			if (!panoId || !position) return;
@@ -35,11 +33,10 @@ export function usePanoSession() {
 			settle.cancel();
 			Editor.trail.face(pano.pov().heading);
 		});
-		const offLock = pano.on("pano_changed", () => void pano.applyLock());
 		const offPov = pano.on("pov_changed", settle.schedule);
 
-		void loadOpenSV().then(async () => {
-			if (cancelled || !google?.maps) return;
+		void pano.ready().then(async () => {
+			if (cancelled) return;
 			sendHideCar(!getSettings().showCar);
 			Editor.trail.reset(location.lng, location.lat, location.heading);
 
@@ -48,8 +45,6 @@ export function usePanoSession() {
 			if (isPinned(location) && shown.value !== location.panoId) {
 				pano.toast(t("Configured pano ID could not be found. Falling back to lat/lng."), 3000);
 			}
-			// From the resolve result directly: setPano() with the same id fires no status_changed.
-			void edit({ panoId: shown.value ?? location.panoId ?? null });
 		});
 
 		return () => {
@@ -57,7 +52,6 @@ export function usePanoSession() {
 			Editor.trail.clear();
 			settle.cancel();
 			offStatus();
-			offLock();
 			offPov();
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- initialize the pano once per opening, not on draft updates

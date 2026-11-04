@@ -6951,7 +6951,7 @@ The app's default pano viewer.
 Pano.applyLock(): Promise<void>
 ```
 
-Turn the camera to the locked view on the current pano.
+Apply the locked camera offset to the current pano.
 
 #### Pano.canvas
 
@@ -6961,8 +6961,6 @@ Turn the camera to the locked view on the current pano.
 Pano.canvas(): HTMLCanvasElement | null
 ```
 
-The live WebGL scene canvas, or null before the first render.
-
 #### Pano.capture
 
 `unstable` · since v0.12.0
@@ -6971,7 +6969,7 @@ The live WebGL scene canvas, or null before the first render.
 Pano.capture(): PanoCapture | null
 ```
 
-The viewer read back into Location fields, or null until it has a position.
+Read the current position and stored camera, or null before a position loads.
 
 #### Pano.captureImage
 
@@ -6981,7 +6979,7 @@ The viewer read back into Location fields, or null until it has a position.
 Pano.captureImage(width: number, height: number): HTMLCanvasElement | null
 ```
 
-Cover-crop the live frame into an exact image, or null until real imagery renders.
+Cover-crop the live imagery, returning null before real imagery renders.
 
 #### Pano.captureView
 
@@ -6991,7 +6989,7 @@ Cover-crop the live frame into an exact image, or null until real imagery render
 Pano.captureView(): LocationPOV
 ```
 
-The camera in the stored zoom domain, zeroed without a viewer.
+Read the camera with zoom converted to the stored scale.
 
 #### Pano.configure
 
@@ -7001,8 +6999,6 @@ The camera in the stored zoom domain, zeroed without a viewer.
 Pano.configure(options: google.maps.StreetViewPanoramaOptions): void
 ```
 
-Apply display options to the viewer.
-
 #### Pano.dispose
 
 `unstable` · since v0.12.0
@@ -7011,7 +7007,7 @@ Apply display options to the viewer.
 Pano.dispose(): void
 ```
 
-Release the viewer, its container and every listener; the instance is unusable afterwards.
+Release the viewer and every listener, making this instance unusable.
 
 #### Pano.exists
 
@@ -7020,8 +7016,6 @@ Release the viewer, its container and every listener; the instance is unusable a
 ```ts
 Pano.exists(): boolean
 ```
-
-Whether the viewer has been created.
 
 #### Pano.faceRoad
 
@@ -7038,10 +7032,8 @@ Face the linked road nearest the camera heading.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.hide(): void
+Pano.hide(): void | undefined
 ```
-
-Hide the viewer.
 
 #### Pano.isLoaded
 
@@ -7051,17 +7043,15 @@ Hide the viewer.
 Pano.isLoaded(): boolean
 ```
 
-Whether the viewer has finished loading its current pano.
-
 #### Pano.jump
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.jump(to: PanoDestination, frame?: PanoFrame): void
+Pano.jump(to: PanoDestination, frame?: PanoFrame): boolean
 ```
 
-Move to a pano id or position now, optionally setting the camera, overtaking pending requests.
+Move immediately, overtaking pending shows and reserved camera moves.
 
 #### Pano.jumpAhead
 
@@ -7071,7 +7061,7 @@ Move to a pano id or position now, optionally setting the camera, overtaking pen
 Pano.jumpAhead(headingOffset: number): Promise<boolean>
 ```
 
-Jump to the nearest official pano ahead of the camera, turned by `headingOffset` degrees.
+Find the nearest official pano ahead of the camera, turned by the given offset.
 
 #### Pano.links
 
@@ -7080,8 +7070,6 @@ Jump to the nearest official pano ahead of the camera, turned by `headingOffset`
 ```ts
 Pano.links(): google.maps.StreetViewLink[]
 ```
-
-The current pano's navigable links.
 
 #### Pano.lockedView
 
@@ -7097,7 +7085,7 @@ Pano.lockedView():
   | null
 ```
 
-The view held relative to each pano's camera frame while the viewport is locked, or null.
+The camera offset held relative to each pano, or null while unlocked.
 
 #### Pano.mount
 
@@ -7107,7 +7095,7 @@ The view held relative to each pano's camera frame while the viewport is locked,
 Pano.mount(target: HTMLElement): () => void
 ```
 
-Parent the viewer into a container; the newest mount wins until released.
+Borrow the viewer container until released; the newest mount wins.
 
 #### Pano.nudge
 
@@ -7117,8 +7105,6 @@ Parent the viewer into a container; the newest mount wins until released.
 Pano.nudge(dHeading: number, dPitch: number): void
 ```
 
-Nudge heading and pitch by a delta, keeping pitch in range.
-
 #### Pano.on
 
 `unstable` · since v0.12.0
@@ -7127,7 +7113,7 @@ Nudge heading and pitch by a delta, keeping pitch in range.
 Pano.on(event: PanoEvent, fn: () => void): () => void
 ```
 
-Listen to a viewer event, across viewer rebuilds; returns an unsubscribe.
+Listen across viewer rebuilds; loaded also fires when showing a pano already on screen.
 
 #### Pano.panoId
 
@@ -7137,8 +7123,6 @@ Listen to a viewer event, across viewer rebuilds; returns an unsubscribe.
 Pano.panoId(): string | null
 ```
 
-The current pano id, or null before one loads.
-
 #### Pano.pointNorth
 
 `unstable` · since v0.12.0
@@ -7147,7 +7131,7 @@ The current pano id, or null before one loads.
 Pano.pointNorth(): void
 ```
 
-Face north keeping the pitch, or look straight down zoomed out when already within two degrees of north.
+Face north, or look straight down zoomed out when already facing north.
 
 #### Pano.position
 
@@ -7157,8 +7141,6 @@ Face north keeping the pitch, or look straight down zoomed out when already with
 Pano.position(): google.maps.LatLngLiteral | null
 ```
 
-The current pano's position, or null before one loads.
-
 #### Pano.pov
 
 `unstable` · since v0.12.0
@@ -7166,8 +7148,6 @@ The current pano's position, or null before one loads.
 ```ts
 Pano.pov(): CameraFrame
 ```
-
-The camera heading and pitch.
 
 #### Pano.preload
 
@@ -7177,7 +7157,17 @@ The camera heading and pitch.
 Pano.preload(loc: Location): Promise<void>
 ```
 
-Stage a location's pano while nothing newer is pending, so a later show is instant.
+Warm a location while no newer show or movement has intervened.
+
+#### Pano.ready
+
+`unstable` · unreleased
+
+```ts
+Pano.ready(): Promise<PanoViewer>
+```
+
+Wait for the viewer to initialize.
 
 #### Pano.reload
 
@@ -7187,7 +7177,7 @@ Stage a location's pano while nothing newer is pending, so a later show is insta
 Pano.reload(fallback: google.maps.LatLngLiteral): void
 ```
 
-Rebuild a stuck viewer in place, keeping its pano and camera.
+Rebuild the viewer in place, preserving its pano and camera.
 
 #### Pano.reserveLook
 
@@ -7197,17 +7187,15 @@ Rebuild a stuck viewer in place, keeping its pano and camera.
 Pano.reserveLook(): (frame: PanoFrame) => boolean
 ```
 
-Reserve a camera move across an async wait; it lands only if nothing moved the pano since.
+Reserve a camera move that lands only while nothing newer has moved the pano.
 
 #### Pano.resetZoom
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.resetZoom(): void
+Pano.resetZoom(): void | undefined
 ```
-
-Zoom fully out.
 
 #### Pano.show
 
@@ -7222,7 +7210,7 @@ Pano.show(
 ): Promise<Ok<string | null> | Cancelled>
 ```
 
-Resolve and show a location's pano, optionally hidden until it loads; cancelled when overtaken. The value is the pano put on screen, null when sent to coordinates.
+Resolve and show a location, returning its resolved pano id or null for coordinates; overtaken shows are cancelled.
 
 #### Pano.showCrosshair
 
@@ -7232,8 +7220,6 @@ Resolve and show a location's pano, optionally hidden until it loads; cancelled 
 Pano.showCrosshair(): () => void
 ```
 
-Draw the crosshair over the viewer; returns a remove.
-
 #### Pano.snapshot
 
 `unstable` · since v0.12.0
@@ -7242,7 +7228,7 @@ Draw the crosshair over the viewer; returns a remove.
 Pano.snapshot(): PanoView
 ```
 
-Freeze the live camera for an offscreen render; throws until a pano is ready.
+Freeze the live camera for offscreen rendering; throws before a pano is ready.
 
 #### Pano.step
 
@@ -7252,7 +7238,7 @@ Freeze the live camera for an offscreen render; throws until a pano is ready.
 Pano.step(direction: "forward" | "backward"): boolean
 ```
 
-Step to the linked pano nearest the camera heading, or its reverse.
+Walk the linked pano closest to the camera heading or its reverse.
 
 #### Pano.toast
 
@@ -7262,8 +7248,6 @@ Step to the linked pano nearest the camera heading, or its reverse.
 Pano.toast(message: string, durationMs: number): void
 ```
 
-Show a toast anchored over the viewer.
-
 #### Pano.toggleLock
 
 `unstable` · since v0.13.0
@@ -7271,8 +7255,6 @@ Show a toast anchored over the viewer.
 ```ts
 Pano.toggleLock(): Promise<boolean>
 ```
-
-Lock the viewport to the current view, or release the lock. True when it is now locked.
 
 #### Pano.turnAround
 
@@ -7282,8 +7264,6 @@ Lock the viewport to the current view, or release the lock. True when it is now 
 Pano.turnAround(): void
 ```
 
-Turn to face the opposite direction.
-
 #### Pano.turnTo
 
 `unstable` · since v0.12.0
@@ -7291,8 +7271,6 @@ Turn to face the opposite direction.
 ```ts
 Pano.turnTo(target: CameraFrame): void
 ```
-
-Animate the camera to a frame, replacing any turn in progress.
 
 #### Pano.turnToNextLink
 
@@ -7302,7 +7280,7 @@ Animate the camera to a frame, replacing any turn in progress.
 Pano.turnToNextLink(): void
 ```
 
-Turn to the next linked road clockwise from the camera.
+Face the next linked road clockwise from the camera.
 
 #### Pano.zoom
 
@@ -7312,27 +7290,21 @@ Turn to the next linked road clockwise from the camera.
 Pano.zoom(): number
 ```
 
-The viewer's display zoom.
-
 #### Pano.zoomIn
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.zoomIn(): void
+Pano.zoomIn(): void | undefined
 ```
-
-Step the zoom in.
 
 #### Pano.zoomOut
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.zoomOut(): void
+Pano.zoomOut(): void | undefined
 ```
-
-Step the zoom out.
 
 #### Pano.zoomScale
 
@@ -7347,8 +7319,6 @@ Pano.zoomScale: {
   out: (z: number) => number;
 }
 ```
-
-The viewer's zoom scale: stored against display zoom, and its steps.
 
 ## Providers
 
