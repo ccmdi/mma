@@ -248,7 +248,9 @@ export function MapEditor() {
 		() => {
 			exitFullscreenMap();
 		},
-		{ bubble: true },
+		// Only claim the key while there is a fullscreen map to exit; otherwise the
+		// in-progress polygon/measure path (bubble, registered later) would never see it.
+		{ bubble: true, enabled: () => getSettings().fullscreenMap },
 	);
 	useHotkey(useBinding("toggleFullscreenMap"), toggleFullscreenMap);
 	useHotkey(
