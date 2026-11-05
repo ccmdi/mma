@@ -28,7 +28,7 @@ void main(void) {
 
   outerRadiusPixels = sdfMarker.radiusPixels;
 
-  float edgePadding = (outerRadiusPixels + SMOOTH_EDGE_RADIUS) / outerRadiusPixels;
+  float edgePadding = (outerRadiusPixels + sdfMarker.lineWidthPixels + SMOOTH_EDGE_RADIUS) / outerRadiusPixels;
 
   unitPosition = edgePadding * positions.xy;
   geometry.uv = unitPosition;

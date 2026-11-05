@@ -70,38 +70,6 @@ function trailSegments(trail: [number, number][]) {
 	}));
 }
 
-// The trail's tip in the marker style's shape. Arrows point where the viewer settled its view.
-function trailPositionLayers(trail: [number, number][], ctx: SceneContext): Layer[] {
-	const tip = trail[trail.length - 1];
-	if (ctx.markerStyle === "circle") {
-		return [
-			new ScatterplotLayer({
-				...OUTLINED_DOT,
-				id: "sv-trail-position",
-				data: [tip],
-				getPosition: (d) => renderPos(d[0], d[1]),
-				getRadius: 5,
-				radiusMinPixels: 4,
-				getFillColor: [255, 255, 255, 220],
-				getLineWidth: 2,
-				getLineColor: [...ctx.svTrailColor, 255],
-			}),
-		];
-	}
-	const s = MARKER_STYLE[ctx.markerStyle];
-	return [
-		new SDFMarkerLayer<[number, number]>({
-			id: "sv-trail-position-sdf",
-			data: [tip],
-			getPosition: (d) => renderPos(d[0], d[1]),
-			shape: s.shape,
-			radiusPixels: s.radiusPixels * ctx.markerSize,
-			getFillColor: [...ctx.svTrailColor, 255],
-			getAngle: s.angle ? -Editor.trail.heading() : 0,
-		}),
-	];
-}
-
 export const LOCATION_LAYER_ID = "locations";
 export const PERFECT_SCORE_LAYER_ID = "perfect-score";
 // Screen-pixel hit radius for "click the first vertex to close the loop" — also
@@ -271,7 +239,23 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 				getWidth: 2,
 			}),
 		);
-		if (ctx.svTrailPosition) layers.push(...trailPositionLayers(svTrail, ctx));
+		if (ctx.svTrailPosition) {
+			const s = MARKER_STYLE[ctx.markerStyle];
+			const line = 2 * ctx.markerSize;
+			layers.push(
+				new SDFMarkerLayer<[number, number]>({
+					id: "sv-trail-position",
+					data: [svTrail[svTrail.length - 1]],
+					getPosition: (d) => renderPos(d[0], d[1]),
+					shape: s.shape,
+					radiusPixels: s.radiusPixels * ctx.markerSize - line,
+					getFillColor: [255, 255, 255, 220],
+					lineWidthPixels: line,
+					lineColor: [...ctx.svTrailColor, 255],
+					getAngle: s.angle ? -Editor.trail.heading() : 0,
+				}),
+			);
+		}
 	}
 
 	// The open-location marker renders even with no committed locations so previews (staged/seen)

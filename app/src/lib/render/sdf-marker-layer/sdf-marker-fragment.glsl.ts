@@ -71,13 +71,16 @@ void main(void) {
     ramp *= 0.5;
   }
 
-  float alpha = 1.0 - smoothstep(-ramp, ramp, d);
+  float alpha = 1.0 - smoothstep(-ramp, ramp, d - sdfMarker.lineWidthPixels / outerRadiusPixels);
 
   if (alpha < 0.01) {
     discard;
   }
 
   fragColor = vFillColor;
+  if (sdfMarker.lineWidthPixels > 0.0) {
+    fragColor = mix(sdfMarker.lineColor, vFillColor, 1.0 - smoothstep(-ramp, ramp, d));
+  }
   fragColor.a *= alpha;
   DECKGL_FILTER_COLOR(fragColor, geometry);
 }

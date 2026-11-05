@@ -240,6 +240,29 @@ describe("open location", () => {
 		Editor.close();
 	});
 
+	it.each(["circle", "arrow", "pin"] as const)(
+		"the walked position draws as a white %s outlined in the trail color",
+		(markerStyle) => {
+			Store.patch({ map: { id: "test-map" } as MapMeta });
+			Editor.trail.reset(0, 0, 0);
+			Editor.trail.push(1, 1);
+			const tip = buildSceneLayers(new CellManager(), {
+				...SCENE,
+				markerStyle,
+				svTrail: true,
+				svTrailPosition: true,
+				svTrailColor: [1, 2, 3],
+			}).find((layer) => layer.id === "sv-trail-position");
+			expect(tip?.props).toMatchObject({
+				shape: markerStyle,
+				getFillColor: [255, 255, 255, 220],
+				lineWidthPixels: 2,
+				lineColor: [1, 2, 3, 255],
+			});
+			Editor.trail.clear();
+		},
+	);
+
 	it("drops the open row when leaving the location pane", async () => {
 		await Editor.open(7);
 		expect(Editor.get().open?.location?.id).toBe(7);

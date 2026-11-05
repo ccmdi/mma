@@ -27,6 +27,9 @@ type _SDFMarkerLayerProps<DataT> = {
 	data: LayerDataSource<DataT>;
 	shape?: SDFShape;
 	radiusPixels?: number;
+	/** Width of an outline drawn around each marker's edge; 0 draws none. */
+	lineWidthPixels?: number;
+	lineColor?: Color;
 	/** Draw offscreen into this translucent group instead of straight onto the map. */
 	translucentGroup?: string | null;
 	getPosition?: Accessor<DataT, Position>;
@@ -42,6 +45,8 @@ export type SDFMarkerLayerProps<DataT = unknown> = _SDFMarkerLayerProps<DataT> &
 const defaultProps: DefaultProps<SDFMarkerLayerProps> = {
 	shape: "circle",
 	radiusPixels: { type: "number", min: 0, value: 12 },
+	lineWidthPixels: { type: "number", min: 0, value: 0 },
+	lineColor: { type: "color", value: [0, 0, 0, 255] },
 	translucentGroup: null,
 	getPosition: { type: "accessor", value: [0, 0] },
 	getFillColor: { type: "accessor", value: [0, 0, 0, 255] },
@@ -109,11 +114,15 @@ export default class SDFMarkerLayer<
 	}
 
 	draw({ shaderModuleProps }: { shaderModuleProps?: { picking?: { isActive?: unknown } } }) {
-		const { radiusPixels, shape, translucentGroup } = this.props;
+		const { radiusPixels, shape, translucentGroup, lineWidthPixels, lineColor } = this.props;
 		const model = this.state.model!;
 		const sdfProps: SDFMarkerProps = {
 			radiusPixels,
 			shapeType: SHAPE_TO_INT[shape!] ?? 0,
+			lineWidthPixels,
+			lineColor: [0, 1, 2, 3].map(
+				(i) => (lineColor[i] ?? 255) / 255,
+			) as SDFMarkerProps["lineColor"],
 		};
 		model.shaderInputs.setProps({ sdfMarker: sdfProps });
 		if (translucentGroup && !shaderModuleProps?.picking?.isActive) {
