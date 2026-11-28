@@ -6036,6 +6036,7 @@ declare class Viewer {
     private conceal;
     private reveal;
     private revealWhenReady;
+    /** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
     private resize;
     /** Move immediately, overtaking pending shows and reserved camera moves. */
     jump: (to: PanoDestination, frame?: PanoFrame) => boolean;

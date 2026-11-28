@@ -232,8 +232,14 @@ class Viewer {
 		move.addEventListener("abort", off, { once: true });
 	};
 
+	/** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
 	private resize = () => {
-		if (this.exists()) google.maps.event.trigger(this.viewer, "resize");
+		if (!this.exists()) return;
+		google.maps.event.trigger(this.viewer, "resize");
+		cancelAnimationFrame(this.resizeFrame);
+		this.resizeFrame = requestAnimationFrame(() => {
+			if (this.exists()) google.maps.event.trigger(this.viewer, "resize");
+		});
 	};
 
 	/** Move immediately, overtaking pending shows and reserved camera moves. */
@@ -516,10 +522,7 @@ class Viewer {
 			return;
 		}
 		top.appendChild(this.container);
-		this.containerObserver ??= new ResizeObserver(() => {
-			cancelAnimationFrame(this.resizeFrame);
-			this.resizeFrame = requestAnimationFrame(this.resize);
-		});
+		this.containerObserver ??= new ResizeObserver(this.resize);
 		this.containerObserver.observe(top);
 		this.resize();
 	};
