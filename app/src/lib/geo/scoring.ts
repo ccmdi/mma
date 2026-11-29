@@ -10,13 +10,16 @@ import { distMeters } from "@/lib/geo/geo";
 const SCORE_BASE = 0.99866017;
 const DEFAULT_MAX_ERROR = 185.34781;
 
+/** The most one round scores. */
+export const MAX_SCORE = 5000;
+
 export function computeScore(
 	distanceMeters: number,
 	maxErrorDistance: number = DEFAULT_MAX_ERROR,
 ): number {
-	if (distanceMeters <= 25) return 5000;
+	if (distanceMeters <= 25) return MAX_SCORE;
 	const scale = maxErrorDistance * Math.log(SCORE_BASE) * -1e4;
-	return Math.round(5000 * SCORE_BASE ** (distanceMeters / scale));
+	return Math.round(MAX_SCORE * SCORE_BASE ** (distanceMeters / scale));
 }
 
 // World bounds constant (ACW): the resolved max-error for the whole world.

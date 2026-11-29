@@ -461,73 +461,149 @@
 	flex: 0 0 auto;
 }
 
-/* One centred column: numbers sit with the Next button, not at the far edges. */
+/* The tag bar folds to a hairline over the result bar; its tab opens it upward. */
+.lg-round__tagbar .fullscreen-tagbar {
+	min-height: 3px;
+}
+
+.lg-round__tagbar .fullscreen-tagbar__content {
+	padding-inline: max(32px, calc((100% - 1120px) / 2));
+}
+
+.lg-round__tagbar .fullscreen-tagbar__collapse {
+	top: auto;
+	right: auto;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	width: 64px;
+	height: 16px;
+	border-radius: 8px 8px 0 0;
+	background: rgba(0, 0, 0, 0.7);
+}
+
+.lg-round__tagbar .fullscreen-tagbar__collapse svg {
+	transform: scaleX(1.8);
+}
+
+/* Suggestions open upward over the tab's spot; the tab stays on top and nothing hides under it. */
+.lg-round__tagbar .fullscreen-tagbar__collapse {
+	z-index: 1;
+}
+
+.lg-round__tagbar .fullscreen-tagbar__palette {
+	padding: 8px max(32px, calc((100% - 1120px) / 2)) 22px;
+}
+
+.lg-round__tagbar .fullscreen-tagbar:has(.fullscreen-tagbar__palette) .fullscreen-tagbar__collapse {
+	background: transparent;
+}
+
 .lg-result-bar {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	align-items: center;
-	gap: 8px;
-	padding: 16px 24px;
+	gap: 40px;
+	padding: 12px max(32px, calc((100% - 1120px) / 2));
 	background: var(--surface-1);
 	border-top: 1px solid var(--border-subtle);
-}
-
-.lg-result-bar__stats {
-	display: flex;
-	align-items: baseline;
-	gap: 32px;
-}
-
-.lg-result-bar__stat {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 2px;
-}
-
-.lg-result-bar__value {
-	font-size: 30px;
-	font-weight: 700;
-	line-height: 1.1;
-	font-variant-numeric: tabular-nums;
-}
-
-.lg-result-bar__stat--distance .lg-result-bar__value {
-	color: var(--accent);
-}
-
-.lg-result-bar__stat--score .lg-result-bar__value {
-	color: var(--action);
-}
-
-.lg-result-bar__label {
-	font-size: 12px;
-	color: var(--text-2);
 }
 
 .lg-result-bar__place {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	font-size: 14px;
+	gap: 14px;
+	min-width: 0;
 }
 
-.lg-result-bar__streak {
+.lg-result-bar__where {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.lg-result-bar__region {
+	font-size: 18px;
+	font-weight: 600;
+}
+
+.lg-result-bar__country {
 	font-size: 13px;
 	color: var(--text-2);
-	text-align: center;
+}
+
+.lg-result-bar__stats {
+	display: flex;
+	align-items: flex-start;
+	margin: 0;
+}
+
+.lg-result-bar__stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 120px;
+	padding: 0 24px;
+}
+
+.lg-result-bar__stat + .lg-result-bar__stat {
+	border-left: 1px solid var(--border-subtle);
+}
+
+.lg-result-bar__value {
+	margin: 0;
+	font-size: 28px;
+	font-weight: 600;
+	line-height: 1.15;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-1);
+}
+
+.lg-result-bar__stat--score .lg-result-bar__value {
+	font-weight: 700;
+	color: var(--accent);
+}
+
+.lg-result-bar__stat--score .bar {
+	flex: none;
+	margin-top: 4px;
+}
+
+.lg-result-bar__stat:has(.lg-result-bar__value--streak) {
+	min-width: 0;
+}
+
+.lg-result-bar__value--streak {
+	display: flex;
+	align-items: center;
+}
+
+.lg-result-bar__value--streak > span {
+	display: grid;
+	cursor: default;
+}
+
+.lg-result-bar__value--streak .is-hit {
+	color: var(--constructive);
+}
+
+.lg-result-bar__value--streak .is-miss {
+	color: var(--destructive-text);
 }
 
 .lg-result-bar__actions {
 	display: flex;
-	align-items: center;
-	gap: 8px;
+	justify-content: flex-end;
+	gap: 10px;
 }
 
-.lg-result-bar__hint {
-	margin: 0;
-	font-size: 11px;
-	color: var(--text-2);
+.lg-result-bar__actions .button {
+	height: 2.5rem;
+	padding: 0 1.375rem;
+	line-height: calc(2.5rem - 2px);
+	font-size: 15px;
+	font-weight: 600;
 }
 
 /* ---- Summary ---- */
@@ -668,9 +744,4 @@
 
 .lg-tag-btn:hover {
 	background: var(--surface-2);
-}
-
-.lg-tag-btn.is-active {
-	border-color: var(--accent);
-	color: var(--accent);
 }

@@ -44,7 +44,7 @@ describe("round tag bar", () => {
 		h.update.mockImplementation(async () => {
 			h.stored = [1, 2];
 		});
-		await mountAsync(<RoundTagBar locationId={1} />);
+		await mountAsync(<RoundTagBar locationId={1} collapsed={false} onCollapse={() => {}} />);
 		expect(h.shown).toEqual({ ids: [1], names: [] });
 		await act(async () => h.change({ ids: [1, 2], names: [] }));
 		expect(h.shown).toEqual({ ids: [1, 2], names: [] });
@@ -52,7 +52,7 @@ describe("round tag bar", () => {
 
 	it("puts the tags back and says so when the change fails", async () => {
 		h.update.mockRejectedValue(new Error("locked"));
-		await mountAsync(<RoundTagBar locationId={1} />);
+		await mountAsync(<RoundTagBar locationId={1} collapsed={false} onCollapse={() => {}} />);
 		await act(async () => h.change({ ids: [1, 2], names: [] }));
 		expect(h.shown).toEqual({ ids: [1], names: [] });
 		expect(h.toast).toHaveBeenCalledWith("locked");

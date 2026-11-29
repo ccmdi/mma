@@ -14,7 +14,15 @@ import { t } from "@/lib/i18n";
  * location that already exists, so each change writes straight through rather than
  * staging until save.
  */
-export function RoundTagBar({ locationId }: { locationId: number }) {
+export function RoundTagBar({
+	locationId,
+	collapsed,
+	onCollapse,
+}: {
+	locationId: number;
+	collapsed: boolean;
+	onCollapse: (collapsed: boolean) => void;
+}) {
 	const tags = Store.use(Tag.visible);
 	const tagged = useAsync(async () => {
 		const [loc] = await Query.read(
@@ -38,5 +46,13 @@ export function RoundTagBar({ locationId }: { locationId: number }) {
 			await tagged.rerun();
 		});
 
-	return <FullscreenTagBar pendingTags={pending} onChangeTags={change} tags={tags} />;
+	return (
+		<FullscreenTagBar
+			pendingTags={pending}
+			onChangeTags={change}
+			tags={tags}
+			collapsed={collapsed}
+			onCollapse={onCollapse}
+		/>
+	);
 }

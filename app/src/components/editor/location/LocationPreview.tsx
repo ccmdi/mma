@@ -49,6 +49,9 @@ import { useLocationHotkeys } from "./useLocationHotkeys";
 import { Flag } from "@/components/primitives/Flag";
 import { t } from "@/lib/i18n";
 import { search } from "@/lib/search";
+import { persisted, useLocalStorage } from "@/lib/hooks/useLocalStorage";
+
+const FULLSCREEN_TAGBAR_COLLAPSED = persisted("fullscreenTagbarCollapsed", false);
 
 /** Pending-tag chips + add form + suggestion pills. Memoized and self-subscribed
  *  so pano-switch churn in the parent doesn't re-render every pill. */
@@ -152,6 +155,7 @@ export function LocationPreview() {
 	const isFullscreen = usePanoFullscreen();
 	const [pendingTags, setPendingTags] = usePendingTags(location);
 	const visibleTags = Store.use(Tag.visible);
+	const [tagbarCollapsed, setTagbarCollapsed] = useLocalStorage(FULLSCREEN_TAGBAR_COLLAPSED);
 	const geocodeProvider = useSetting("geocodeProvider");
 	const appSettings = useSettings();
 	const chipMode = appSettings.fullscreenMap && appSettings.showFullscreenMiniLocationPreview;
@@ -333,6 +337,8 @@ export function LocationPreview() {
 									pendingTags={pendingTags}
 									onChangeTags={setPendingTags}
 									tags={visibleTags}
+									collapsed={tagbarCollapsed}
+									onCollapse={setTagbarCollapsed}
 								/>
 							)}
 						</div>

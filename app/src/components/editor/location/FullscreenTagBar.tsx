@@ -5,29 +5,29 @@ import { sortTagsByMode, addPendingTag, togglePendingTag, type PendingTags } fro
 import { TagPill } from "@/components/primitives/TagPill";
 import { PendingTagPills } from "./PendingTagPills";
 import { useSetting } from "@/store/settings";
-import { persisted, useLocalStorage } from "@/lib/hooks/useLocalStorage";
 import { displayTagName } from "@/lib/data/tags";
 import { t } from "@/lib/i18n";
 import { search } from "@/lib/search";
 import { IconButton } from "@/components/primitives/IconButton";
 import { AddTagForm } from "@/components/editor/tags/AddTagForm";
 
-/** Tag bar dropped down to a thin strip. Toggled from the bar itself, not Settings. */
-const FULLSCREEN_TAGBAR_COLLAPSED = persisted("fullscreenTagbarCollapsed", false);
-
 export function FullscreenTagBar({
 	pendingTags,
 	onChangeTags,
 	tags,
+	collapsed,
+	onCollapse,
 }: {
 	pendingTags: PendingTags;
 	onChangeTags: (tags: PendingTags) => void;
 	tags: Tag[];
+	/** Dropped down to a thin strip, toggled from the bar itself. */
+	collapsed: boolean;
+	onCollapse: (collapsed: boolean) => void;
 }) {
 	const [input, setInput] = useState("");
 	const [focused, setFocused] = useState(false);
 	const [hovered, setHovered] = useState(false);
-	const [collapsed, setCollapsed] = useLocalStorage(FULLSCREEN_TAGBAR_COLLAPSED);
 	const tagSortMode = useSetting("tagSortMode");
 	useSetting("truncateTagPaths");
 	useSetting("tagViewMode");
@@ -76,7 +76,7 @@ export function FullscreenTagBar({
 				label={collapsed ? t("Expand tag bar") : t("Collapse tag bar")}
 				tooltip={false}
 				overlay
-				onClick={() => setCollapsed(!collapsed)}
+				onClick={() => onCollapse(!collapsed)}
 			/>
 			{!collapsed && (focused || hovered) && filtered.length > 0 && (
 				<div className="fullscreen-tagbar__palette">

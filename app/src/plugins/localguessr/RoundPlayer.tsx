@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor } from "@/store/editor";
 import type { Selector } from "@/types";
 import { Button } from "@/components/primitives/Button";
-import { Icon } from "@/components/primitives/Icon";
 import { Flag } from "@/components/primitives/Flag";
 import {
+	mdiCheck,
 	mdiClose,
 	mdiHome,
 	mdiNavigation,
@@ -12,14 +12,17 @@ import {
 	mdiBookmark,
 	mdiCar,
 	mdiCarOff,
-	mdiTagOutline,
 } from "@mdi/js";
 import { getSettings, setSetting, useSettings } from "@/store/settings";
 import { sendHideCar, Compass, CompassTape } from "@/components/editor/location/PanoControls";
 import { pluginSetting } from "@/plugins/pluginStorage";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/util/toast";
-import { formatDistance } from "@/lib/util/format";
+import { countryName, formatDistance } from "@/lib/util/format";
+import { Bar } from "@/components/primitives/Bar";
+import { Icon } from "@/components/primitives/Icon";
+import { Tooltip } from "@/components/primitives/Tooltip";
+import { MAX_SCORE } from "@/lib/geo/scoring";
 import { usePano } from "@/lib/hooks/usePano";
 import { Seen } from "@/lib/seen/seen";
 import type { LatLng } from "@/types";
@@ -91,17 +94,14 @@ const GUESS_PANO_RADIUS = 1000;
 function streakMessage(
 	result: RoundResult,
 	results: RoundResult[],
-	streak: number,
 	streakMode: StreakMode,
 ): string | null {
 	if (result.streakHit === null) return null;
 	const place = (g: Place | null) =>
 		streakMode === "state"
 			? g?.admin?.trim() || g?.country_code || t("somewhere unknown")
-			: g?.country_code || t("somewhere unknown");
-	if (result.streakHit) {
-		return t("Correct: {place}. Streak: {n}", { place: place(result.truth), n: streak });
-	}
+			: (g?.country_code && countryName(g.country_code)) || t("somewhere unknown");
+	if (result.streakHit) return t("You guessed {place} correctly", { place: place(result.truth) });
 	const previous = streakBeforeLast(results);
 	if (previous > 0) {
 		return t("You guessed {guess}, it was {truth}. Your streak of {n} ended.", {
@@ -290,6 +290,7 @@ export function RoundPlayer({
 
 	const total = game.config.roundMode === "infinite" ? "∞" : game.locations.length;
 	const cumulative = game.results.reduce((sum, r) => sum + r.score, 0);
+	const streak = lastResult && streakMessage(lastResult, game.results, game.config.streakMode);
 
 	return (
 		<div className={`lg-round${showResult ? " lg-round--result" : ""}`}>
@@ -440,61 +441,73 @@ export function RoundPlayer({
 					submitting={submitting}
 				/>
 
-				{showResult && lastResult && showTags && (
+				{showResult && lastResult && (
 					<div className="lg-round__tagbar">
-						<RoundTagBar locationId={lastResult.location.id} />
+						<RoundTagBar
+							locationId={lastResult.location.id}
+							collapsed={!showTags}
+							onCollapse={(collapsed) => setShowTags(!collapsed)}
+						/>
 					</div>
 				)}
 
 				{showResult && lastResult && (
 					<div className="lg-result-bar">
-						{lastResult.truth && (
-							<div className="lg-result-bar__place">
-								<Flag code={lastResult.truth.country_code} />
-								<span>
-									{[lastResult.truth.admin, lastResult.truth.country_code]
-										.filter(Boolean)
-										.join(", ")}
-								</span>
-							</div>
-						)}
-						{streakMessage(lastResult, game.results, game.streak, game.config.streakMode) && (
-							<div className="lg-result-bar__streak">
-								{streakMessage(lastResult, game.results, game.streak, game.config.streakMode)}
-							</div>
-						)}
-
-						<div className="lg-result-bar__stats">
-							<div className="lg-result-bar__stat lg-result-bar__stat--distance">
-								<span className="lg-result-bar__value">
-									{lastResult.distanceMeters != null
-										? formatDistance(lastResult.distanceMeters, 0)
-										: "-"}
-								</span>
-								<span className="lg-result-bar__label">
-									{lastResult.guess ? t("from the location") : t("No guess made")}
-								</span>
-							</div>
-							<div className="lg-result-bar__stat lg-result-bar__stat--score">
-								<span className="lg-result-bar__value">{lastResult.score.toLocaleString()}</span>
-								<span className="lg-result-bar__label">{t("of 5,000 points")}</span>
-							</div>
+						<div className="lg-result-bar__place">
+							{lastResult.truth && (
+								<>
+									<Flag code={lastResult.truth.country_code} height={24} />
+									<div className="lg-result-bar__where">
+										<span className="lg-result-bar__region truncate">
+											{lastResult.truth.admin || countryName(lastResult.truth.country_code)}
+										</span>
+										{lastResult.truth.admin && (
+											<span className="lg-result-bar__country truncate">
+												{countryName(lastResult.truth.country_code)}
+											</span>
+										)}
+									</div>
+								</>
+							)}
 						</div>
 
+						<dl className="lg-result-bar__stats">
+							{streak && (
+								<div className="lg-result-bar__stat">
+									<dt className="eyebrow">{t("Streak")}</dt>
+									<dd className="lg-result-bar__value lg-result-bar__value--streak">
+										<Tooltip content={streak}>
+											<span
+												role="img"
+												aria-label={streak}
+												className={lastResult.streakHit ? "is-hit" : "is-miss"}
+											>
+												<Icon path={lastResult.streakHit ? mdiCheck : mdiClose} size={30} />
+											</span>
+										</Tooltip>
+									</dd>
+								</div>
+							)}
+							<div className="lg-result-bar__stat">
+								<dt className="eyebrow">{t("Distance")}</dt>
+								<dd className="lg-result-bar__value">
+									{lastResult.distanceMeters != null
+										? formatDistance(lastResult.distanceMeters, 0)
+										: t("No guess")}
+								</dd>
+							</div>
+							<div className="lg-result-bar__stat lg-result-bar__stat--score">
+								<dt className="eyebrow">{t("Score")}</dt>
+								<dd className="lg-result-bar__value">{lastResult.score.toLocaleString()}</dd>
+								<Bar value={lastResult.score / MAX_SCORE} />
+							</div>
+						</dl>
+
 						<div className="lg-result-bar__actions">
-							<button
-								type="button"
-								className={`lg-tag-btn${showTags ? " is-active" : ""}`}
-								onClick={() => setShowTags(!showTags)}
-							>
-								<Icon path={mdiTagOutline} size={18} />
-								<span>{t("Tags")}</span>
-							</button>
 							<Button variant="primary" onClick={advance}>
 								{last ? t("View summary") : t("Next round")}
 							</Button>
 						</div>
-						<p className="lg-result-bar__hint">{t("Press Space to continue")}</p>
 					</div>
 				)}
 			</div>
