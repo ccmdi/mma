@@ -1,10 +1,11 @@
 // Google Maps (opensv) MapHost. Wraps google.maps.Map + GoogleMapsOverlay behind the host contract.
 import { GoogleMapsOverlay } from "@deck.gl/google-maps";
 import type { GoogleMapsOverlayProps } from "@deck.gl/google-maps";
-import type { PickingInfo } from "@deck.gl/core";
+import type { Deck, PickingInfo } from "@deck.gl/core";
 import { registerDeckStats, type DeckMetrics } from "@/lib/render/renderStats";
 import { google } from "@/lib/sv/opensv";
 import { releaseDeckContext } from "@/lib/render/webglContexts";
+import { paceDeck } from "@/lib/render/deckPace";
 import { resolveStackForPrefs } from "@/lib/geo/mapStack";
 import { getStyleBackgroundColor } from "@/lib/geo/mapStyles";
 import type { MapEmbedPrefs } from "@/store/mapEmbedPrefs";
@@ -75,6 +76,10 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 				layers: [],
 				pickingRadius: 2,
 				style: { zIndex: MapHost.overlayZ(tier) },
+				onLoad: () => {
+					const deck = (this.overlay as unknown as { _deck?: Deck } | null)?._deck;
+					if (deck) paceDeck(deck);
+				},
 			});
 			this.overlay.setMap(map);
 			if (Object.keys(this.pending).length > 0) this.setProps(this.pending);

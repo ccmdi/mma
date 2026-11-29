@@ -15,7 +15,8 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import { TILE_SIZE } from "@/lib/geo/mercator";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { releaseDeckContext } from "@/lib/render/webglContexts";
-import type { PickingInfo } from "@deck.gl/core";
+import { paceDeck } from "@/lib/render/deckPace";
+import type { Deck, PickingInfo } from "@deck.gl/core";
 import { BLOBBY_ZOOM_THRESHOLD, createSvTileSource, type SvTileSource } from "@/lib/geo/mapStack";
 import { vectorStyleUrl } from "@/lib/geo/mapStyles";
 import { log } from "@/lib/util/log";
@@ -93,7 +94,15 @@ class MapLibreDeckOverlay implements DeckOverlayHandle {
 	) {
 		this.map = map;
 		this.onFinalize = onFinalize;
-		this.overlay = new MapboxOverlay({ interleaved: false, layers: [], pickingRadius: 2 });
+		this.overlay = new MapboxOverlay({
+			interleaved: false,
+			layers: [],
+			pickingRadius: 2,
+			onLoad: () => {
+				const deck = (this.overlay as unknown as { _deck?: Deck })._deck;
+				if (deck) paceDeck(deck);
+			},
+		});
 		map.addControl(this.overlay);
 		const container = (this.overlay as unknown as { _container?: HTMLElement })._container;
 		if (container) container.style.zIndex = MapHost.overlayZ(tier);
