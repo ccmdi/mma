@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import clsx from "clsx";
 import { Editor } from "@/store/editor";
 import type { Selector } from "@/types";
 import { Button } from "@/components/primitives/Button";
@@ -147,6 +148,7 @@ export function RoundPlayer({
 	const [panoShown, setPanoShown] = useState(false);
 	const settings = useSettings();
 	const [hideCar, setHideCar] = useState(!getSettings().showCar);
+	const [bare, setBare] = useState(false);
 	// Persisted: the tag bar is a working preference, not per-round state.
 	const [showTags, setShowTags] = showTagsSetting.use();
 	const lastResult = game.results.at(-1) ?? null;
@@ -260,6 +262,7 @@ export function RoundPlayer({
 			// Pano keys are inert during the result -- the pano is showing the
 			// warmed next round by then, not this one.
 			if (showResult) return;
+			if (e.key === "v") return act(() => setBare((v) => !v));
 			if (e.key === "r") return act(() => panoRef.current?.returnToSpawn());
 			if (e.key === "z" && game.config.movementMode === "moving") {
 				return act(() => panoRef.current?.previousPano());
@@ -297,7 +300,7 @@ export function RoundPlayer({
 	const streak = lastResult && streakMessage(lastResult, game.results, game.config.streakMode);
 
 	return (
-		<div className={`lg-round${showResult ? " lg-round--result" : ""}`}>
+		<div className={clsx("lg-round", showResult && "lg-round--result", bare && "lg-round--bare")}>
 			{/* Kept mounted through the result phase: remounting drops the WebGL context. */}
 			<div className="lg-round__pano" aria-hidden={showResult}>
 				{!inspecting && (

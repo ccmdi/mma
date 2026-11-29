@@ -187,6 +187,27 @@
 	height: 100%;
 }
 
+/* V hides the interface while playing; the result always shows. */
+.lg-round--bare:not(.lg-round--result)
+	:is(
+		.lg-hud,
+		.lg-round__tools,
+		.lg-round__close,
+		.lg-round__compass,
+		.lg-round__compass-tape,
+		.lg-round__map-slot
+	) {
+	opacity: 0;
+	pointer-events: none;
+}
+
+.lg-hud,
+.lg-round__tools,
+.lg-round__close,
+.lg-round__map-slot {
+	transition: opacity var(--dur) var(--ease-standard);
+}
+
 /* The pano stays mounted through the result phase; it is only hidden. */
 .lg-round--result .lg-round__pano {
 	visibility: hidden;
