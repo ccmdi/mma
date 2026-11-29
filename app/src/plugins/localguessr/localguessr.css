@@ -193,6 +193,7 @@
 		.lg-hud,
 		.lg-round__tools,
 		.lg-round__close,
+		.lg-round__restart,
 		.lg-round__compass,
 		.lg-round__compass-tape,
 		.lg-round__map-slot
@@ -204,6 +205,7 @@
 .lg-hud,
 .lg-round__tools,
 .lg-round__close,
+.lg-round__restart,
 .lg-round__map-slot {
 	transition: opacity var(--dur) var(--ease-standard);
 }
@@ -226,6 +228,59 @@
 	place-items: center;
 	color: var(--text-2);
 	background: var(--surface-0);
+}
+
+/* The game's notices are one dark pill, top-left, clear of the HUD and the result bar. */
+body:has(.lg-overlay[data-plugin-overlay]) .toast-container {
+	top: 12px;
+	bottom: auto;
+	left: 12px;
+	align-items: flex-start;
+	transform: none;
+}
+
+.lg-restart,
+body:has(.lg-overlay[data-plugin-overlay]) .toast-entry {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	border: none;
+	border-radius: 999px;
+	background: #000b;
+	backdrop-filter: blur(8px);
+	box-shadow: none;
+	color: var(--text-1);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/* A new game lands the instant its key is pressed, before its rounds are drawn. */
+.lg-restart {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+	z-index: 20;
+	padding-left: 12px;
+	transform-origin: left center;
+	pointer-events: none;
+	animation: lg-restart 1.1s var(--ease-standard) forwards;
+}
+
+@keyframes lg-restart {
+	0% {
+		opacity: 1;
+		transform: scale(0.94);
+	}
+	12% {
+		transform: scale(1);
+	}
+	70% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 0;
+	}
 }
 
 /* ---- Compass ---- */
@@ -295,7 +350,8 @@
 	color: var(--destructive-text);
 }
 
-.lg-round__close {
+.lg-round__close,
+.lg-round__restart {
 	position: absolute;
 	top: 12px;
 	right: 12px;
@@ -337,7 +393,12 @@
 	background: #ffffff1a;
 }
 
-.lg-round__close:hover {
+.lg-round__restart {
+	right: 56px;
+}
+
+.lg-round__close:hover,
+.lg-round__restart:hover {
 	background: #000c;
 }
 

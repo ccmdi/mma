@@ -133,6 +133,11 @@ const LITERAL_COLORS: { selector: RegExp; why: string }[] = [
 	{ selector: block("lg-hud"), why: "drawn over the pano" },
 	{ selector: block("lg-round"), why: "buttons drawn over the pano" },
 	{ selector: block("lg-guess-map"), why: "buttons drawn over the guess map" },
+	{ selector: block("lg-restart"), why: "drawn over the pano" },
+	{
+		selector: /^body:has\(\.lg-overlay\[data-plugin-overlay\]\) \.toast-entry$/,
+		why: "the game's notices, drawn over the pano",
+	},
 	{
 		selector: block("doclink-panel__body--fallback"),
 		why: "a Google Doc rendered with its own light styling",

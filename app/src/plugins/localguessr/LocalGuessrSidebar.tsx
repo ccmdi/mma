@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
-import { mdiDeleteOutline, mdiEarth, mdiHistory } from "@mdi/js";
+import { mdiDeleteOutline, mdiEarth, mdiHistory, mdiRestart } from "@mdi/js";
+import { Icon } from "@/components/primitives/Icon";
 import { Store } from "@/store/store";
 import { Sidebar, Section, Field, SegmentedControl } from "@/components/primitives/Sidebar";
 import { EmptyState } from "@/components/primitives/EmptyState";
@@ -204,6 +205,7 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 	const [history, setHistory] = useState<PastGame[]>([]);
 	const [past, setPast] = useState<Session | null>(null);
 	const [showHistory, setShowHistory] = useState(false);
+	const [restartedAt, setRestartedAt] = useState<number | null>(null);
 
 	const patch = (p: Partial<GameConfig>) => setStored({ ...config, ...p });
 
@@ -230,36 +232,39 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 		setSaved(getSavedGames(game.mapId));
 	}, []);
 
-	const start = useCallback(async () => {
-		const current = Store.get().map;
-		if (!current || starting) return;
-		setStarting(true);
-		try {
-			const count = config.roundMode === "classic" ? config.rounds : INFINITE_BATCH;
-			const locations = await drawRounds(picker.selector, count);
-			if (locations.length === 0) {
-				toast(t("No locations to play"));
-				return;
+	const start = useCallback(
+		async (rules: GameConfig = config) => {
+			const current = Store.get().map;
+			if (!current || starting) return;
+			setStarting(true);
+			try {
+				const count = rules.roundMode === "classic" ? rules.rounds : INFINITE_BATCH;
+				const locations = await drawRounds(picker.selector, count);
+				if (locations.length === 0) {
+					toast(t("No locations to play"));
+					return;
+				}
+				dispatch({
+					type: "start",
+					game: {
+						config: rules,
+						mapId: current.id,
+						mapName: current.name,
+						maxError,
+						locations,
+						index: 0,
+						results: [],
+						streak: getGlobalStreak(rules.streakMode),
+						startedAt: Date.now(),
+						roundStartedAt: Date.now(),
+					},
+				});
+			} finally {
+				setStarting(false);
 			}
-			dispatch({
-				type: "start",
-				game: {
-					config,
-					mapId: current.id,
-					mapName: current.name,
-					maxError,
-					locations,
-					index: 0,
-					results: [],
-					streak: getGlobalStreak(config.streakMode),
-					startedAt: Date.now(),
-					roundStartedAt: Date.now(),
-				},
-			});
-		} finally {
-			setStarting(false);
-		}
-	}, [config, picker.selector, maxError, starting]);
+		},
+		[config, picker.selector, maxError, starting],
+	);
 
 	// Infinite mode draws a fresh batch when the current one runs out.
 	const next = useCallback(() => {
@@ -280,6 +285,13 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 		void start();
 	}, [start]);
 
+	const restart = useCallback(() => {
+		if (view.phase !== "playing" && view.phase !== "result") return;
+		setRestartedAt(Date.now());
+		removeSavedGame(view.game);
+		void start(view.game.config);
+	}, [view, start]);
+
 	const openPast = useCallback(async (game: PastGame) => {
 		const session = await hydrateSession(game, locate);
 		setPast(session);
@@ -298,6 +310,7 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 	const content =
 		view.phase === "playing" || view.phase === "result" ? (
 			<RoundPlayer
+				key={view.game.startedAt}
 				game={view.game}
 				showResult={view.phase === "result"}
 				selector={picker.selector}
@@ -305,6 +318,7 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 				onNext={next}
 				onFinish={() => dispatch({ type: "finish" })}
 				onExit={exitGame}
+				onRestart={restart}
 				inspecting={inspecting}
 			/>
 		) : view.phase === "summary" ? (
@@ -331,6 +345,12 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 				data-plugin-overlay={inspecting ? undefined : true}
 			>
 				{content}
+				{restartedAt !== null && (
+					<div key={restartedAt} className="lg-restart" onAnimationEnd={() => setRestartedAt(null)}>
+						<Icon path={mdiRestart} size={18} />
+						{t("New game")}
+					</div>
+				)}
 			</div>,
 			document.body,
 		);

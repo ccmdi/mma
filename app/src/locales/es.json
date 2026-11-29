@@ -826,6 +826,8 @@
 	"New field...": "Nuevo campo...",
 	"New folder": "Nueva carpeta",
 	"New folder in \"{parent}\"": "Nueva carpeta en \"{parent}\"",
+	"New game": "Nueva partida",
+	"New game (Shift+R)": "Nueva partida (Mayús+R)",
 	"New map": "Nuevo mapa",
 	"New maps": "Mapas nuevos",
 	"New maps start from the factory preferences.": "Los mapas nuevos empiezan con las preferencias de fábrica.",

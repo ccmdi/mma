@@ -784,6 +784,8 @@
 	"New field...": "新しいフィールド...",
 	"New folder": "新しいフォルダー",
 	"New folder in \"{parent}\"": "「{parent}」内に新しいフォルダー",
+	"New game": "新しいゲーム",
+	"New game (Shift+R)": "新しいゲーム (Shift+R)",
 	"New map": "新しいマップ",
 	"New maps": "新しいマップ",
 	"New maps start from the factory preferences.": "新しいマップは初期設定で始まります。",

@@ -7,6 +7,7 @@ import { Flag } from "@/components/primitives/Flag";
 import {
 	mdiCheck,
 	mdiClose,
+	mdiRestart,
 	mdiHome,
 	mdiArrowULeftTop,
 	mdiNavigation,
@@ -128,6 +129,7 @@ export function RoundPlayer({
 	onNext,
 	onFinish,
 	onExit,
+	onRestart,
 	inspecting,
 }: {
 	game: Game;
@@ -137,6 +139,7 @@ export function RoundPlayer({
 	onNext: () => void;
 	onFinish: () => void;
 	onExit: () => void;
+	onRestart: () => void;
 	inspecting: boolean;
 }) {
 	const round = currentRound(game);
@@ -259,6 +262,7 @@ export function RoundPlayer({
 				return act(() => (showResult ? advance() : void submit(guess)));
 			}
 			if (e.key === "Escape") return act(onExit);
+			if (e.key === "R" && e.shiftKey) return act(onRestart);
 			// Pano keys are inert during the result -- the pano is showing the
 			// warmed next round by then, not this one.
 			if (showResult) return;
@@ -291,7 +295,7 @@ export function RoundPlayer({
 		};
 		document.addEventListener("keydown", handler, true);
 		return () => document.removeEventListener("keydown", handler, true);
-	}, [inspecting, showResult, guess, submit, advance, onExit, game.config.movementMode]);
+	}, [inspecting, showResult, guess, submit, advance, onExit, onRestart, game.config.movementMode]);
 
 	if (!round) return null;
 
@@ -367,6 +371,15 @@ export function RoundPlayer({
 				)}
 			</header>
 
+			<IconButton
+				className="lg-round__restart"
+				icon={mdiRestart}
+				label={t("New game")}
+				tooltip={t("New game (Shift+R)")}
+				tooltipSide="bottom"
+				overlay
+				onClick={onRestart}
+			/>
 			<IconButton
 				className="lg-round__close"
 				icon={mdiClose}

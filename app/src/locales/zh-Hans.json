@@ -784,6 +784,8 @@
 	"New field...": "新建字段…",
 	"New folder": "新建文件夹",
 	"New folder in \"{parent}\"": "在「{parent}」中新建文件夹",
+	"New game": "新游戏",
+	"New game (Shift+R)": "新游戏 (Shift+R)",
 	"New map": "新建地图",
 	"New maps": "新地图",
 	"New maps start from the factory preferences.": "新地图使用出厂偏好设置。",
