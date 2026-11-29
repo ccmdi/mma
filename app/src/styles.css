@@ -3544,6 +3544,8 @@ input.date-picker__trigger.is-invalid:focus {
 	max-height: 400px;
 	line-height: 2rem;
 	overflow-y: auto;
+	/* An opaque scroller gets its own compositor layer, so a long list costs the map nothing per frame. */
+	background: var(--background-color);
 }
 .selection-row {
 	display: flex;
