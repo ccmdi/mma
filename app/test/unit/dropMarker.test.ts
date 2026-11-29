@@ -5,7 +5,7 @@ const liveZoom = vi.hoisted(() => ({ value: 2.5 }));
 
 vi.mock("@/lib/sv/opensv", () => {
 	const pano = {
-		getPosition: () => ({ lat: () => 12.5, lng: () => -3.25 }),
+		getPosition: () => ({ toJSON: () => ({ lat: 12.5, lng: -3.25 }) }),
 		getPov: () => ({ heading: 88.5, pitch: -4.5 }),
 		getZoom: () => liveZoom.value,
 		getPano: () => "live-pano",
@@ -14,6 +14,7 @@ vi.mock("@/lib/sv/opensv", () => {
 		setVisible: () => {},
 	};
 	return {
+		loadOpenSV: async () => {},
 		google: {
 			maps: {
 				StreetViewPanorama: function () {
@@ -50,12 +51,14 @@ const live: PanoCapture = {
 };
 
 describe("Pano.capture", () => {
-	it("reads the live viewer", () => {
+	it("reads the live viewer", async () => {
+		await Pano.ready();
 		Pano.jump("live-pano");
 		expect(Pano.capture()).toEqual(live);
 	});
 
-	it("returns zoom in the stored domain, so a fully-out view reads as unset", () => {
+	it("returns zoom in the stored domain, so a fully-out view reads as unset", async () => {
+		await Pano.ready();
 		Pano.jump("live-pano");
 		liveZoom.value = Pano.zoomScale.range.min;
 		expect(Pano.capture()?.zoom).toBe(0);
