@@ -720,9 +720,12 @@ summary {
 label:has(input, select, textarea):not(:has(input[type="checkbox"], input[type="radio"])) {
 	cursor: default;
 	pointer-events: none;
+	--label-child-events: auto;
 }
-label:has(input, select, textarea):not(:has(input[type="checkbox"], input[type="radio"])) > * {
-	pointer-events: auto;
+/* The label hands its children their pointer events through a variable: a `:has()` that
+   reaches `*` makes every DOM change restyle the whole document. */
+label > * {
+	pointer-events: var(--label-child-events, inherit);
 }
 .button {
 	color: var(--text-1);

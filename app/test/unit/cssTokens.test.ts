@@ -180,6 +180,19 @@ function selectors(list: string): string[] {
 	return out;
 }
 
+/** The compound a selector styles, and the context to its left. */
+function subject(selector: string): { subject: string; context: string } {
+	let depth = 0;
+	let cut = 0;
+	for (let i = 0; i < selector.length; i++) {
+		const ch = selector[i];
+		if (ch === "(" || ch === "[") depth++;
+		else if (ch === ")" || ch === "]") depth--;
+		else if (depth === 0 && /[\s>+~]/.test(ch)) cut = i + 1;
+	}
+	return { subject: selector.slice(cut), context: selector.slice(0, cut) };
+}
+
 function token(name: string): string {
 	const decl = DECLS.find(
 		(d) => d.file === "styles.css" && d.selector === ":root" && d.prop === name,
@@ -294,5 +307,18 @@ describe("css tokens", () => {
 	it("dialog height easing matches the slow motion tokens", () => {
 		expect(`${RESIZE_MS}ms`).toBe(token("--dur-slow"));
 		expect(RESIZE_EASING).toBe(token("--ease-standard"));
+	});
+});
+
+describe("css selectors", () => {
+	// Blink restyles the whole document on every DOM change once a :has() match reaches `*`.
+	it("no :has() match fans out to a universal subject", () => {
+		const fanned = DECLS.filter((d) =>
+			selectors(d.selector).some((sel) => {
+				const { subject: styled, context } = subject(sel);
+				return styled.startsWith("*") && context.includes(":has(");
+			}),
+		).map(where);
+		expect(fanned).toEqual([]);
 	});
 });
