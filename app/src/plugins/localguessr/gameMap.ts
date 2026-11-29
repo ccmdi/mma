@@ -6,7 +6,6 @@ import { CUSTOM_STYLES_KEY, type CustomStyle } from "@/lib/geo/mapStack";
 import { getLocal, useLocalStorage } from "@/lib/hooks/useLocalStorage";
 import { Account } from "@/lib/account";
 import { useAsync } from "@/lib/hooks/useAsync";
-import { pluginSetting } from "@/plugins/pluginStorage";
 import { MAP_EMBED_PREFS, type MapEmbedPrefs } from "@/store/mapEmbedPrefs";
 import { hexToRgb, resolveSvColorHex, rgbCss } from "@/lib/util/color";
 import type { RGB } from "@/bindings.gen";
@@ -297,13 +296,6 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 	});
 }
 
-/** The signed-in GitHub account's avatar, or null when signed out. */
-export function useGitHubAvatar(): string | null {
-	return Account.use()?.avatarUrl ?? null;
-}
-
-export const avatarPinSetting = pluginSetting("localguessr", "avatarPin", true);
-
 /** The game's pins: the player's guess, the answer, and each round's numbered answer, the
  *  answers' cloth in the app's accent. */
 export interface Pins {
@@ -315,16 +307,15 @@ export interface Pins {
 export function usePins(): Pins {
 	const [prefs] = useLocalStorage(MAP_EMBED_PREFS);
 	const accent = resolveSvColorHex(prefs.svColor);
-	const [avatarPin] = avatarPinSetting.use();
-	const avatarUrl = useGitHubAvatar();
+	const avatarUrl = Account.use()?.avatarUrl ?? null;
 	const avatar = useAsync(
 		() =>
-			avatarPin && avatarUrl
+			avatarUrl
 				? loadImage(avatarUrl).then((image) =>
 						pinIcon(`avatar:${avatarUrl}`, GUESS_RADIUS, imageFace(image)),
 					)
 				: null,
-		[avatarPin, avatarUrl],
+		[avatarUrl],
 	).ok();
 	const answers = useMemo(() => {
 		const face = answerFace(accent);
