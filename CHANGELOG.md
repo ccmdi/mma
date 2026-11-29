@@ -1,3 +1,17 @@
+## v0.13.3 - 2026-11-29
+- Improved LocalGuessr HUD, round results and game breakdown
+- LocalGuessr: Z steps back to the previous panorama, V hides the interface while playing
+- LocalGuessr: Shift+R starts a new game
+- Active position marker shows as an outlined marker in all marker styles
+- The map uses far less CPU and GPU while it sits idle
+- Smoother map movement, especially with a long selection list
+- Fixed Sun Position and Copyright Year enrichment failing until reinstalled after a plugin was turned off or a map closed in another window
+- Fixed the heatmap disappearing when another map opens
+- Fixed map markers sometimes drawing over plugin overlays
+- Fixed Escape not cancelling a polygon or measurement in progress
+- Fixed the Street View panorama sometimes not filling its panel after the layout changes
+- Fixed the cursor drifting from the pointer when looking straight down in Street View
+
 ## v0.13.2 - 2026-10-27
 - Downloads show the name of the file they saved, including Vali's
 - Marginally faster JSON and GeoJSON export on maps with many tags
