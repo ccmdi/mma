@@ -12,6 +12,9 @@ vi.mock("@/lib/seen/seen", () => ({
 }));
 vi.mock("@/lib/hooks/usePano", () => ({ usePano: () => viewer }));
 vi.mock("@/plugins/localguessr/storage", () => ({ useStartingThumbnails: () => [] }));
+vi.mock("@/plugins/localguessr/gameMap", () => ({
+	usePins: () => ({ round: (n: number) => ({ url: `round-${n}.png` }) }),
+}));
 vi.mock("@/plugins/localguessr/TagButton", () => ({
 	TagButton: () => createElement("button", { type: "button", className: "tag" }, "tag"),
 }));

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Button } from "@/components/primitives/Button";
+import { Bar } from "@/components/primitives/Bar";
 import { Icon } from "@/components/primitives/Icon";
 import { mdiCheckCircle, mdiCloseCircle } from "@mdi/js";
 import { t } from "@/lib/i18n";
 import { formatElapsed, type Session } from "./game";
-import { formatDistance } from "@/lib/util/format";
+import { countryName, formatDistance } from "@/lib/util/format";
+import { MAX_SCORE } from "@/lib/geo/scoring";
 import { Flag } from "@/components/primitives/Flag";
 import { TagButton } from "./TagButton";
 import { useStartingThumbnails } from "./storage";
@@ -12,6 +14,7 @@ import { Seen } from "@/lib/seen/seen";
 import { usePano } from "@/lib/hooks/usePano";
 import type { RoundResult } from "./game";
 import { ReplayMap } from "./ReplayMap";
+import { usePins } from "./gameMap";
 
 export function Summary({
 	session,
@@ -28,6 +31,7 @@ export function Summary({
 		allIds.map((locationId) => ({ locationId, startedAt: session.startedAt })),
 	);
 	const pano = usePano();
+	const pins = usePins();
 	const [highlighted, setHighlighted] = useState<number | null>(null);
 	const openRound = ({ location, truth }: RoundResult) =>
 		void Seen.loadPano(
@@ -47,17 +51,27 @@ export function Summary({
 	return (
 		<div className="lg-summary">
 			<header className="lg-summary__hero">
-				<div>
+				<div className="lg-summary__total">
 					<div className="eyebrow">{t("Game breakdown")}</div>
 					<div className="lg-summary__score">{session.totalScore.toLocaleString()}</div>
+					<Bar value={session.totalScore / (MAX_SCORE * session.results.length)} size="md" />
 				</div>
-				<div className="lg-summary__meta">
-					<div>{formatElapsed(session.results.reduce((sum, r) => sum + r.elapsedMs, 0))}</div>
+				<dl className="lg-summary__meta">
+					<div>
+						<dt className="eyebrow">{t("Map")}</dt>
+						<dd className="truncate">{session.mapName}</dd>
+					</div>
+					<div>
+						<dt className="eyebrow">{t("Time")}</dt>
+						<dd>{formatElapsed(session.results.reduce((sum, r) => sum + r.elapsedMs, 0))}</dd>
+					</div>
 					{session.config.streakMode !== "off" && (
-						<div>{t("Best streak: {n}", { n: session.bestStreak })}</div>
+						<div>
+							<dt className="eyebrow">{t("Best streak")}</dt>
+							<dd>{session.bestStreak}</dd>
+						</div>
 					)}
-					<div>{session.mapName}</div>
-				</div>
+				</dl>
 			</header>
 
 			<ReplayMap
@@ -66,9 +80,14 @@ export function Summary({
 				onOpenRound={(i) => openRound(session.results[i])}
 			/>
 
+			<div className="lg-summary__rounds-head">
+				<TagButton locationIds={allIds} label={t("Tag all rounds")} />
+			</div>
+
 			<div className="lg-summary__rounds" onPointerLeave={() => setHighlighted(null)}>
 				{session.results.map((r, i) => {
 					const thumbnail = thumbnails[i];
+					const code = r.truth?.country_code ?? null;
 					return (
 						<div
 							key={i}
@@ -87,21 +106,33 @@ export function Summary({
 							{thumbnail && (
 								<img className="lg-row-thumb" src={`data:image/jpeg;base64,${thumbnail}`} alt="" />
 							)}
-							<span className="lg-summary__row-n">#{i + 1}</span>
-							<span className="mono">{r.score.toLocaleString()}</span>
-							<span className="mono">
+							<img className="lg-summary__row-pin" src={pins.round(i + 1).url} alt={`#${i + 1}`} />
+							<span className="lg-summary__row-place">
+								<Flag code={code} />
+								<span className="truncate">
+									{r.truth?.admin || (code && countryName(code))}
+									{r.truth?.admin && code && (
+										<span className="lg-summary__row-country">, {countryName(code)}</span>
+									)}
+								</span>
+							</span>
+							<span className="lg-summary__row-distance">
 								{r.distanceMeters != null ? formatDistance(r.distanceMeters, 0) : "-"}
 							</span>
-							<span className="lg-summary__row-time mono">{formatElapsed(r.elapsedMs)}</span>
-							<span className="lg-summary__row-place truncate">
-								<Flag code={r.truth?.country_code ?? null} />
-								{[r.truth?.admin, r.truth?.country_code].filter(Boolean).join(", ")}
+							<span className="lg-summary__row-time">{formatElapsed(r.elapsedMs)}</span>
+							<span className="lg-summary__row-score">
+								<Bar value={r.score / MAX_SCORE} />
+								<span className="lg-summary__row-points">{r.score.toLocaleString()}</span>
 							</span>
-							{r.streakHit !== null && (
-								<span className={`lg-summary__row-streak${r.streakHit ? " is-hit" : " is-miss"}`}>
-									<Icon path={r.streakHit ? mdiCheckCircle : mdiCloseCircle} size={16} />
-								</span>
-							)}
+							<span className="lg-summary__row-streak">
+								{r.streakHit !== null && (
+									<Icon
+										className={r.streakHit ? "is-hit" : "is-miss"}
+										path={r.streakHit ? mdiCheckCircle : mdiCloseCircle}
+										size={16}
+									/>
+								)}
+							</span>
 							<TagButton locationIds={[r.location.id]} />
 						</div>
 					);
@@ -109,11 +140,10 @@ export function Summary({
 			</div>
 
 			<footer className="lg-summary__actions">
-				<TagButton locationIds={allIds} label={t("Tag all rounds")} />
+				<Button onClick={onBack}>{t("Done")}</Button>
 				<Button variant="primary" onClick={onPlayAgain}>
 					{t("Play again")}
 				</Button>
-				<Button onClick={onBack}>{t("Done")}</Button>
 			</footer>
 		</div>
 	);

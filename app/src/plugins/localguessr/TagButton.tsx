@@ -6,7 +6,7 @@ import { Tag } from "@/store/tag";
 import { Dialog, DialogActions, DialogContent, DialogForm } from "@/components/primitives/Dialog";
 import { SuggestInput } from "@/components/primitives/SuggestInput";
 import { TagPill } from "@/components/primitives/TagPill";
-import { Icon } from "@/components/primitives/Icon";
+import { IconButton } from "@/components/primitives/IconButton";
 import { mdiTagPlusOutline } from "@mdi/js";
 import { t } from "@/lib/i18n";
 import { search } from "@/lib/search";
@@ -49,15 +49,13 @@ export function TagButton({ locationIds, label }: { locationIds: number[]; label
 
 	return (
 		<>
-			<button
-				type="button"
+			<IconButton
 				className="lg-tag-btn"
+				icon={mdiTagPlusOutline}
+				size={18}
+				label={label ?? t("Add a tag")}
 				onClick={() => setOpen(true)}
-				aria-label={label ?? t("Add a tag")}
-			>
-				<Icon path={mdiTagPlusOutline} size={18} />
-				{label && <span>{label}</span>}
-			</button>
+			/>
 
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent
