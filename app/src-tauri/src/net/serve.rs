@@ -39,7 +39,9 @@ pub fn run_server() {
                     // The release callback runs on a synchronous HTTP worker; wait here so its
                     // flush cannot be cancelled when the callback returns and destroys the
                     // client webview.
-                    let window = Holder::Window(WindowLabel(label.to_string()));
+                    let label = WindowLabel(label.to_string());
+                    crate::procedure::registry::release_window(state.inner(), &label);
+                    let window = Holder::Window(label.clone());
                     let closed = async_runtime::block_on(release(state.inner(), &window));
                     if let Err(e) = closed {
                         log::error!("[close_map] flush for released window '{label}' failed: {e}");

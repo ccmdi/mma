@@ -3,10 +3,10 @@
 use super::engine::{BatchMode, ProcedureDecl, ProviderDecl, Sink};
 use crate::selections::tree::SelectionInput;
 use crate::selections::Selector;
-use crate::store::engine::StoreState;
+use crate::store::engine::{StoreState, WindowLabel};
 use crate::types::{AppError, AppResult};
 use mma_algebra::Dependents;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A provider as registered: the procedure it runs, the fields it writes and the fields it reads.
@@ -57,21 +57,51 @@ pub enum RunItem {
     Procedure(ProviderDecl),
 }
 
+/// A provider and the windows holding it. It stays registered while any window holds it.
+struct Registration {
+    def: ProviderDef,
+    holders: HashSet<WindowLabel>,
+}
+
 #[derive(Default)]
 pub struct Providers {
-    defs: HashMap<String, ProviderDef>,
+    registrations: HashMap<String, Registration>,
     dependents: Arc<Dependents<String>>,
 }
 
 impl Providers {
-    /// Add or replace a provider.
-    pub fn register(&mut self, def: ProviderDef) {
-        self.defs.insert(def.id.clone(), def);
+    /// Hold a provider for `window`, replacing the definition under its id.
+    pub fn register(&mut self, window: WindowLabel, def: ProviderDef) {
+        let mut holders = self
+            .registrations
+            .remove(&def.id)
+            .map_or_else(HashSet::new, |registration| registration.holders);
+        holders.insert(window);
+        self.registrations
+            .insert(def.id.clone(), Registration { def, holders });
         self.rebuild();
     }
 
-    pub fn unregister(&mut self, id: &str) {
-        if self.defs.remove(id).is_some() {
+    /// Let go of a provider for `window`, removing it once no window holds it.
+    pub fn unregister(&mut self, window: &WindowLabel, id: &str) {
+        let Some(registration) = self.registrations.get_mut(id) else {
+            return;
+        };
+        registration.holders.remove(window);
+        if registration.holders.is_empty() {
+            self.registrations.remove(id);
+            self.rebuild();
+        }
+    }
+
+    /// Let go of every provider `window` holds.
+    pub fn release(&mut self, window: &WindowLabel) {
+        let held = self.registrations.len();
+        self.registrations.retain(|_, registration| {
+            registration.holders.remove(window);
+            !registration.holders.is_empty()
+        });
+        if self.registrations.len() != held {
             self.rebuild();
         }
     }
@@ -95,8 +125,9 @@ impl Providers {
                     force,
                 } => {
                     let def = self
-                        .defs
+                        .registrations
                         .get(&id)
+                        .map(|registration| &registration.def)
                         .ok_or_else(|| AppError(format!("no provider '{id}' is registered")))?;
                     let mut procedure = def.procedure.clone();
                     if config.is_some() {
@@ -122,7 +153,7 @@ impl Providers {
 
     fn rebuild(&mut self) {
         let mut edges: HashMap<String, Vec<String>> = HashMap::new();
-        for def in self.defs.values() {
+        for Registration { def, .. } in self.registrations.values() {
             let outputs = def.fields.iter().chain(&def.provides);
             for input in &def.requires {
                 edges
@@ -149,17 +180,31 @@ fn publish(state: &StoreState, change: impl FnOnce(&mut Providers)) -> AppResult
 #[tauri::command]
 #[specta::specta]
 pub fn provider_register(
+    label: WindowLabel,
     state: tauri::State<'_, StoreState>,
     provider: ProviderDef,
 ) -> AppResult<()> {
-    publish(state.inner(), |providers| providers.register(provider))
+    publish(state.inner(), |providers| {
+        providers.register(label, provider)
+    })
 }
 
 /// Remove a registered provider.
 #[tauri::command]
 #[specta::specta]
-pub fn provider_unregister(state: tauri::State<'_, StoreState>, id: String) -> AppResult<()> {
-    publish(state.inner(), |providers| providers.unregister(&id))
+pub fn provider_unregister(
+    label: WindowLabel,
+    state: tauri::State<'_, StoreState>,
+    id: String,
+) -> AppResult<()> {
+    publish(state.inner(), |providers| providers.unregister(&label, &id))
+}
+
+/// Let go of every provider a closed window held.
+pub(crate) fn release_window(state: &StoreState, window: &WindowLabel) {
+    if let Err(e) = publish(state, |providers| providers.release(window)) {
+        log::error!("[procedure] releasing providers of window '{window}' failed: {e}");
+    }
 }
 
 #[cfg(test)]

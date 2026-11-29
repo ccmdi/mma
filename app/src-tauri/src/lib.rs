@@ -679,12 +679,23 @@ pub fn run() {
     builder
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| {
+        .run(|app, event| {
             #[cfg(all(debug_assertions, windows))]
             stall_reporter::beat();
-            if let tauri::RunEvent::Exit = event {
-                plugins::sidecar::kill_all_sidecars();
-                net::presence::shutdown();
+            match event {
+                tauri::RunEvent::WindowEvent {
+                    label,
+                    event: tauri::WindowEvent::Destroyed,
+                    ..
+                } => procedure::registry::release_window(
+                    tauri::Manager::state::<store::engine::StoreState>(app).inner(),
+                    &store::engine::WindowLabel(label),
+                ),
+                tauri::RunEvent::Exit => {
+                    plugins::sidecar::kill_all_sidecars();
+                    net::presence::shutdown();
+                }
+                _ => {}
             }
         });
 }
