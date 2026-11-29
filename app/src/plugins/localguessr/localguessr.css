@@ -504,7 +504,9 @@ body:has(.lg-overlay[data-plugin-overlay]) .toast-entry {
 	cursor: pointer;
 }
 
+/* Positioned like the map above it, so the map's shadow stays under the button. */
 .lg-guess-map__submit {
+	position: relative;
 	align-self: stretch;
 	padding: 10px;
 	border: none;
