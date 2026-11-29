@@ -4463,6 +4463,10 @@ body {
 		opacity var(--dur) var(--ease-standard),
 		visibility 0s linear var(--dur);
 }
+/* A hidden element's animation still costs a frame of work every frame, so the spinner only turns while shown. */
+.map-loading:not(.is-loading) .spinner {
+	animation: none;
+}
 /* The delay keeps a load that finishes quickly from flashing the indicator at all. */
 .map-loading.is-loading {
 	opacity: 1;
