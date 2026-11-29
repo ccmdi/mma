@@ -330,10 +330,11 @@ export function RoundPlayer({
 				<div className="lg-hud__item">
 					<span className="eyebrow">{t("Round")}</span>
 					<span className="lg-hud__value truncate">
-						{game.index + 1}/{total}
+						{game.index + 1}
+						<span className="lg-hud__of">/{total}</span>
 					</span>
 				</div>
-				<div className="lg-hud__item">
+				<div className="lg-hud__item lg-hud__item--score">
 					<span className="eyebrow">{t("Score")}</span>
 					<span className="lg-hud__value truncate">{cumulative.toLocaleString()}</span>
 				</div>
