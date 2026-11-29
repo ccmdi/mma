@@ -139,7 +139,7 @@ export function useMapSurface(
 				overlayRef.current = null;
 			};
 		}
-		const overlay = host.createDeckOverlay();
+		const overlay = host.createDeckOverlay("base");
 		overlayRef.current = overlay;
 		rebuildLatest();
 		return () => {

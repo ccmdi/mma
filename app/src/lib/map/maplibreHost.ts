@@ -21,14 +21,15 @@ import { vectorStyleUrl } from "@/lib/geo/mapStyles";
 import { log } from "@/lib/util/log";
 import type { MapEmbedPrefs } from "@/store/mapEmbedPrefs";
 import type { LatLng, Bounds } from "@/types";
-import type {
+import {
 	MapHost,
-	MapHostContract,
-	MapHostEvents,
-	BasemapOpts,
-	CreateHostOpts,
-	DeckOverlayHandle,
-	DeckOverlayProps,
+	type MapHostContract,
+	type MapHostEvents,
+	type BasemapOpts,
+	type CreateHostOpts,
+	type DeckOverlayHandle,
+	type DeckOverlayProps,
+	type OverlayTier,
 } from "@/lib/map/mapHost";
 
 const ZOOM_OFFSET = 1;
@@ -85,11 +86,17 @@ class MapLibreDeckOverlay implements DeckOverlayHandle {
 	private map: maplibregl.Map;
 	private onFinalize: (self: MapLibreDeckOverlay) => void;
 
-	constructor(map: maplibregl.Map, onFinalize: (self: MapLibreDeckOverlay) => void) {
+	constructor(
+		map: maplibregl.Map,
+		tier: OverlayTier,
+		onFinalize: (self: MapLibreDeckOverlay) => void,
+	) {
 		this.map = map;
 		this.onFinalize = onFinalize;
 		this.overlay = new MapboxOverlay({ interleaved: false, layers: [], pickingRadius: 2 });
 		map.addControl(this.overlay);
+		const container = (this.overlay as unknown as { _container?: HTMLElement })._container;
+		if (container) container.style.zIndex = MapHost.overlayZ(tier);
 	}
 
 	setProps(props: Partial<DeckOverlayProps>) {
@@ -325,8 +332,8 @@ class MapLibreHost implements MapHostContract<"maplibre"> {
 		else this.map.doubleClickZoom.disable();
 	}
 
-	createDeckOverlay(): DeckOverlayHandle {
-		const handle = new MapLibreDeckOverlay(this.map, (self) => this.overlays.delete(self));
+	createDeckOverlay(tier: OverlayTier = "top"): DeckOverlayHandle {
+		const handle = new MapLibreDeckOverlay(this.map, tier, (self) => this.overlays.delete(self));
 		this.overlays.add(handle);
 		return handle;
 	}

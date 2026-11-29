@@ -9,14 +9,15 @@ import { resolveStackForPrefs } from "@/lib/geo/mapStack";
 import { getStyleBackgroundColor } from "@/lib/geo/mapStyles";
 import type { MapEmbedPrefs } from "@/store/mapEmbedPrefs";
 import type { LatLng, Bounds } from "@/types";
-import type {
+import {
 	MapHost,
-	MapHostContract,
-	MapHostEvents,
-	BasemapOpts,
-	CreateHostOpts,
-	DeckOverlayHandle,
-	DeckOverlayProps,
+	type MapHostContract,
+	type MapHostEvents,
+	type BasemapOpts,
+	type CreateHostOpts,
+	type DeckOverlayHandle,
+	type DeckOverlayProps,
+	type OverlayTier,
 } from "@/lib/map/mapHost";
 
 const DEFAULT_CURSOR = "crosshair";
@@ -48,7 +49,11 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 	private onFinalize: (self: GoogleDeckOverlay) => void;
 	props: Partial<DeckOverlayProps> = {};
 
-	constructor(map: google.maps.Map, onFinalize: (self: GoogleDeckOverlay) => void) {
+	constructor(
+		map: google.maps.Map,
+		tier: OverlayTier,
+		onFinalize: (self: GoogleDeckOverlay) => void,
+	) {
 		this.onFinalize = onFinalize;
 		this.unregisterStats = registerDeckStats({
 			getLayerCount: () => this.props.layers?.length ?? 0,
@@ -66,7 +71,11 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 		this.raf = requestAnimationFrame(() => {
 			this.raf = 0;
 			if (this.finalized) return;
-			this.overlay = new GoogleMapsOverlay({ layers: [], pickingRadius: 2 });
+			this.overlay = new GoogleMapsOverlay({
+				layers: [],
+				pickingRadius: 2,
+				style: { zIndex: MapHost.overlayZ(tier) },
+			});
 			this.overlay.setMap(map);
 			if (Object.keys(this.pending).length > 0) this.setProps(this.pending);
 			this.pending = {};
@@ -233,9 +242,9 @@ class GoogleMapHost implements MapHostContract<"google"> {
 		this.map.setOptions({ disableDoubleClickZoom: !v });
 	}
 
-	createDeckOverlay(): DeckOverlayHandle {
+	createDeckOverlay(tier: OverlayTier = "top"): DeckOverlayHandle {
 		this.ensureProjector();
-		const handle = new GoogleDeckOverlay(this.map, (self) => this.overlays.delete(self));
+		const handle = new GoogleDeckOverlay(this.map, tier, (self) => this.overlays.delete(self));
 		this.overlays.add(handle);
 		return handle;
 	}

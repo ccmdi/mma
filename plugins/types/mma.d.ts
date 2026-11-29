@@ -5474,12 +5474,16 @@ export interface MapHostContract<K extends MapHostKind = MapHostKind> {
     /** CSS cursor over the map; null restores the host's default. */
     setCursor(v: string | null): void;
     setDoubleClickZoom(v: boolean): void;
-    createDeckOverlay(): DeckOverlayHandle;
+    /** A new deck.gl overlay on this map, drawn in its tier: `base` beneath every `top` overlay. */
+    createDeckOverlay(tier?: OverlayTier): DeckOverlayHandle;
     triggerClickAt(latLng: LatLng): void;
     applyPrefs(prefs: MapEmbedPrefs, opts: BasemapOpts): void;
     resize(): void;
     destroy(): void;
 }
+/** Where an overlay draws among a map's overlays: the editor's own markers are the base, and
+ *  every overlay laid over them, a plugin's included, draws on top whatever order they open in. @unstable */
+export type OverlayTier = "base" | "top";
 /** @unstable */
 export interface CreateHostOpts extends BasemapOpts {
     camera?: {

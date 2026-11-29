@@ -73,7 +73,8 @@ export interface MapHostContract<K extends MapHostKind = MapHostKind> {
 	setCursor(v: string | null): void;
 	setDoubleClickZoom(v: boolean): void;
 
-	createDeckOverlay(): DeckOverlayHandle;
+	/** A new deck.gl overlay on this map, drawn in its tier: `base` beneath every `top` overlay. */
+	createDeckOverlay(tier?: OverlayTier): DeckOverlayHandle;
 	// Route a synthetic click at the coordinate through the deck click pipeline.
 	triggerClickAt(latLng: LatLng): void;
 
@@ -81,6 +82,12 @@ export interface MapHostContract<K extends MapHostKind = MapHostKind> {
 	resize(): void;
 	destroy(): void;
 }
+
+/** Where an overlay draws among a map's overlays: the editor's own markers are the base, and
+ *  every overlay laid over them, a plugin's included, draws on top whatever order they open in. */
+export type OverlayTier = "base" | "top";
+
+const OVERLAY_Z: Record<OverlayTier, string> = { base: "0", top: "1" };
 
 // Discriminated union over the registered kinds, so `host.kind === "x"` narrows
 // getHostInstance() to that engine's type.
@@ -117,6 +124,8 @@ let drawInterceptor: DrawInterceptor | null = null;
 
 /** The embedded map host, its preferences, and click interceptors. @api @unstable */
 export const MapHost = {
+	/** The CSS z-index an overlay of `tier` draws at among its map's overlays. @internal */
+	overlayZ: (tier: OverlayTier): string => OVERLAY_Z[tier],
 	/** Set or clear the main editor map host. @unstable */
 	set: (host: MapHost | null) => {
 		for (const binding of bindings) binding.detach?.();
