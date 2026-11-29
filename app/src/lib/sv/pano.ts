@@ -53,7 +53,7 @@ function destination(loc: Location): PanoDestination {
 
 const frames = new Map<string, CameraFrame>();
 const ZOOM = range([-3, 4]);
-const PITCH = range([-90, 90]);
+const PITCH = range([-89, 89]);
 
 /** Conversion between stored and display zoom, and one step in either direction. */
 const zoomScale = {
@@ -465,7 +465,7 @@ class Viewer {
 		const { heading, pitch } = this.activeTurn?.target ?? this.pov();
 		if (Math.abs(normalizeHeading(heading)) < 2) {
 			this.native?.setZoom(ZOOM.min);
-			this.turnTo({ heading: 0, pitch: -90 });
+			this.turnTo({ heading: 0, pitch: PITCH.min });
 		} else {
 			this.turnTo({ heading: 0, pitch });
 		}

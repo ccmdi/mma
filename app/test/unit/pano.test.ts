@@ -356,7 +356,7 @@ describe("pointing north", () => {
 		const pano = await settledPano({ heading: 1.5, pitch: 30 });
 		pano.pointNorth();
 		expect(live().zoomValue).toBe(pano.zoomScale.range.min);
-		expect(live().povState).toEqual({ heading: 0, pitch: -90 });
+		expect(live().povState).toEqual({ heading: 0, pitch: -89 });
 	});
 });
 
