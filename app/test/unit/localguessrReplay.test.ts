@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Layer } from "@deck.gl/core";
-import { replayLayers, type ReplayPin } from "@/plugins/localguessr/gameMap";
+import { replayLayers, type Pins, type ReplayPin } from "@/plugins/localguessr/gameMap";
 import type { RoundResult } from "@/plugins/localguessr/game";
 
 function round(id: number, guessed: boolean): Pick<RoundResult, "location" | "guess"> {
@@ -12,10 +12,23 @@ function round(id: number, guessed: boolean): Pick<RoundResult, "location" | "gu
 
 const results = [round(10, true), round(11, false), round(12, true)];
 
-const guessPin = () => ({ id: "avatar", url: "", width: 1, height: 1 });
+const icon = (id: string) => ({
+	id,
+	url: "",
+	width: 1,
+	height: 1,
+	anchorX: 0,
+	anchorY: 0,
+	size: 1,
+});
+const pins: Pins = {
+	guess: () => icon("avatar"),
+	answer: () => icon("answer"),
+	round: (n) => icon(`round:${n}`),
+};
 
 function draw(highlighted: number | null, ropeZoom: number | null): Layer[] {
-	return replayLayers(results, highlighted, ropeZoom, guessPin);
+	return replayLayers(results, highlighted, ropeZoom, pins);
 }
 
 function layer(layers: Layer[], id: string) {
@@ -35,13 +48,17 @@ describe("replay layers", () => {
 	});
 
 	it("draw guesses with the player's pin", () => {
-		expect(layer(draw(null, 3), "lg-replay-guess")?.props).toHaveProperty("getIcon", guessPin);
+		expect(layer(draw(null, 3), "lg-replay-guess")?.props).toHaveProperty("getIcon", pins.guess);
 	});
 
 	it("number answers from one", () => {
-		const text = layer(draw(null, 3), "lg-replay-n")!;
-		const { getText } = text.props as unknown as { getText: (d: ReplayPin) => string };
-		expect((text.props.data as ReplayPin[]).map(getText)).toEqual(["1", "2", "3"]);
+		const truth = layer(draw(null, 3), "lg-replay-truth")!;
+		const { getIcon } = truth.props as unknown as { getIcon: (d: ReplayPin) => { id: string } };
+		expect((truth.props.data as ReplayPin[]).map((d) => getIcon(d).id)).toEqual([
+			"round:1",
+			"round:2",
+			"round:3",
+		]);
 	});
 
 	it("wait for a rope zoom before drawing lines", () => {

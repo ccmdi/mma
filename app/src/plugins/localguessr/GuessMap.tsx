@@ -28,14 +28,7 @@ import type { LatLng, MapTypeKey } from "@/types";
 import { hexToRgb, resolveSvColorHex } from "@/lib/util/color";
 import type { RGB } from "@/bindings.gen";
 import { packedPositions } from "@/lib/render/packedPositions";
-import {
-	TRUTH_PIN,
-	pinLayers,
-	resultLineLayer,
-	useGameMap,
-	useGuessPin,
-	useRopeZoom,
-} from "./gameMap";
+import { pinLayers, resultLineLayer, useGameMap, usePins, useRopeZoom } from "./gameMap";
 
 // Sizing mirrors the pano viewer minimap. Grows in layout, never by transform --
 // a CSS-scaled map container misreports click coordinates.
@@ -195,7 +188,7 @@ export function GuessMap({
 	}, [hostRef, showResult, hoveredPin]);
 
 	const ropeZoom = useRopeZoom(hostRef, ready && showResult);
-	const guessPin = useGuessPin();
+	const pins = usePins();
 
 	useEffect(() => {
 		if (!showPool || (sampling.status !== "idle" && sampling.status !== "error")) return;
@@ -214,9 +207,9 @@ export function GuessMap({
 		if (showResult && truth && guess && ropeZoom !== null) {
 			layers.push(resultLineLayer("lg-line", [{ guess, truth }], ropeZoom));
 		}
-		if (guess) layers.push(pinLayers("lg-guess", [guess], guessPin, showResult));
+		if (guess) layers.push(pinLayers("lg-guess", [guess], pins.guess, showResult));
 		if (showResult && truth) {
-			layers.push(pinLayers("lg-truth", [truth], TRUTH_PIN, showResult));
+			layers.push(pinLayers("lg-truth", [truth], pins.answer, showResult));
 		}
 		overlay.setProps({
 			layers,
@@ -226,18 +219,7 @@ export function GuessMap({
 			},
 			onHover: (info) => setHoveredPin(PIN_KIND[info.layer?.id ?? ""] ?? null),
 		});
-	}, [
-		overlayRef,
-		guess,
-		truth,
-		showResult,
-		ready,
-		ropeZoom,
-		guessPin,
-		showPool,
-		pool,
-		prefs.svColor,
-	]);
+	}, [overlayRef, guess, truth, showResult, ready, ropeZoom, pins, showPool, pool, prefs.svColor]);
 
 	const fitToLocations = useCallback(() => {
 		const host = hostRef.current;

@@ -1,21 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { IconLayer, PathLayer, TextLayer } from "@deck.gl/layers";
+import { IconLayer, PathLayer } from "@deck.gl/layers";
 import { PathStyleExtension } from "@deck.gl/extensions";
-import { mdiFlagVariant } from "@mdi/js";
 import { MapHost, type DeckOverlayHandle } from "@/lib/map/mapHost";
 import { CUSTOM_STYLES_KEY, type CustomStyle } from "@/lib/geo/mapStack";
-import { getLocal } from "@/lib/hooks/useLocalStorage";
+import { getLocal, useLocalStorage } from "@/lib/hooks/useLocalStorage";
 import { Account } from "@/lib/account";
 import { useAsync } from "@/lib/hooks/useAsync";
 import { pluginSetting } from "@/plugins/pluginStorage";
-import type { MapEmbedPrefs } from "@/store/mapEmbedPrefs";
-import { rgbCss } from "@/lib/util/color";
+import { MAP_EMBED_PREFS, type MapEmbedPrefs } from "@/store/mapEmbedPrefs";
+import { hexToRgb, resolveSvColorHex, rgbCss } from "@/lib/util/color";
 import type { RGB } from "@/bindings.gen";
 import type { LatLng } from "@/types";
 import type { RoundResult } from "./game";
 
-const GUESS_COLOR: RGB = [64, 133, 244];
-const TRUTH_COLOR: RGB = [76, 175, 80];
 const DIMMED = 0.3;
 
 /**
@@ -155,81 +152,140 @@ export function useRopeZoom(hostRef: RefObject<MapHost | null>, active: boolean)
 	return zoom;
 }
 
-const PIN_SIZE = 36;
-const PIN_RADIUS = 13.5;
-const PIN_RING = 3;
-
+/** A pin image, drawn centred on its point at `size` pixels. */
 interface PinIcon {
 	id: string;
 	url: string;
 	width: number;
 	height: number;
+	anchorX: number;
+	anchorY: number;
+	size: number;
 }
 
-type PinFace = (ctx: CanvasRenderingContext2D, center: number, radius: number) => void;
+/** Paints inside a pin's ring, around the origin, given the inner radius. */
+type Face = (ctx: CanvasRenderingContext2D, radius: number) => void;
 
-/** A white-ringed badge with a soft drop shadow, so it lifts off any basemap. */
-function drawPin(id: string, color: RGB, face?: PinFace): PinIcon {
-	const scale = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
+const GUESS_RADIUS = 17;
+const ANSWER_RADIUS = 19;
+const RING = 2.5;
+const INK = "#141413";
+const PAPER = "#ffffff";
+const REPLAY_SCALE = 0.85;
+
+/** A white-ringed disc with a soft shadow, so it lifts off any basemap, and the round
+ *  number at its shoulder when `badge` is set. */
+function pinIcon(id: string, radius: number, face: Face, badge?: number): PinIcon {
+	const extent = Math.ceil(radius * 1.7);
+	const size = extent * 2;
+	const scale = Math.ceil((window.devicePixelRatio || 1) * 2);
 	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = PIN_SIZE * scale;
+	canvas.width = canvas.height = size * scale;
 	const ctx = canvas.getContext("2d")!;
 	ctx.scale(scale, scale);
-	const center = PIN_SIZE / 2;
-	const inner = PIN_RADIUS - PIN_RING;
+	ctx.translate(extent, extent);
 
+	ctx.save();
 	ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-	ctx.shadowBlur = 4;
+	ctx.shadowBlur = 5;
 	ctx.shadowOffsetY = 1.5;
 	ctx.beginPath();
-	ctx.arc(center, center, PIN_RADIUS, 0, 2 * Math.PI);
-	ctx.fillStyle = "#fff";
+	ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+	ctx.fillStyle = PAPER;
 	ctx.fill();
-	ctx.shadowColor = "transparent";
+	ctx.restore();
 
-	const fill = ctx.createLinearGradient(0, center - inner, 0, center + inner);
-	fill.addColorStop(0, rgbCss(color.map((v) => v + (255 - v) * 0.3) as RGB));
-	fill.addColorStop(1, rgbCss(color));
+	ctx.save();
 	ctx.beginPath();
-	ctx.arc(center, center, inner, 0, 2 * Math.PI);
-	ctx.fillStyle = fill;
-	ctx.fill();
+	ctx.arc(0, 0, radius - RING, 0, 2 * Math.PI);
+	ctx.clip();
+	face(ctx, radius - RING);
+	ctx.restore();
 
-	ctx.fillStyle = "#fff";
-	face?.(ctx, center, inner);
-	return { id, url: canvas.toDataURL(), width: canvas.width, height: canvas.height };
+	if (badge !== undefined) {
+		const text = String(badge);
+		const height = Math.round(radius * 0.95);
+		ctx.font = `700 ${Math.round(height * 0.7)}px "Open Sans", sans-serif`;
+		const width = Math.max(height, ctx.measureText(text).width + height * 0.6);
+		const x = radius * 0.74;
+		const y = -radius * 0.74;
+		ctx.save();
+		ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
+		ctx.shadowBlur = 3;
+		ctx.shadowOffsetY = 1;
+		ctx.beginPath();
+		ctx.roundRect(x - width / 2, y - height / 2, width, height, height / 2);
+		ctx.fillStyle = "#f4f3ef";
+		ctx.fill();
+		ctx.restore();
+		ctx.fillStyle = INK;
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		ctx.fillText(text, x, y + height * 0.04);
+	}
+
+	const center = canvas.width / 2;
+	return {
+		id,
+		url: canvas.toDataURL(),
+		width: canvas.width,
+		height: canvas.height,
+		anchorX: center,
+		anchorY: center,
+		size,
+	};
 }
 
-const dotFace: PinFace = (ctx, center) => {
+/** A flag on a black ground, its cloth in `accent`. Drawn on a 17.75-unit inner radius. */
+const answerFace =
+	(accent: string): Face =>
+	(ctx, radius) => {
+		const k = radius / 17.75;
+		ctx.fillStyle = INK;
+		ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+		ctx.scale(k, k);
+		ctx.translate(-1.5, 1);
+		const cloth = new Path2D(
+			"M-5.5 -10 C-1.5 -12.5 2.5 -7.5 9 -9.5 L9 0 C2.5 2 -1.5 -3 -5.5 -0.5 Z",
+		);
+		const sheen = ctx.createLinearGradient(-5.5, 0, 9, 0);
+		sheen.addColorStop(0, rgbCss(hexToRgb(accent).map((v) => v + (255 - v) * 0.22) as RGB));
+		sheen.addColorStop(1, accent);
+		ctx.fillStyle = sheen;
+		ctx.fill(cloth);
+		ctx.beginPath();
+		ctx.moveTo(-5.5, 10);
+		ctx.lineTo(-5.5, -10);
+		ctx.strokeStyle = PAPER;
+		ctx.lineWidth = 2.2;
+		ctx.lineCap = "round";
+		ctx.stroke();
+	};
+
+/** The stand-in for a player with no avatar: a figure on a warm grey ground. */
+const figureFace: Face = (ctx, radius) => {
+	ctx.fillStyle = "#a29e92";
+	ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+	ctx.fillStyle = "#f4f3ef";
 	ctx.beginPath();
-	ctx.arc(center, center, 3, 0, 2 * Math.PI);
+	ctx.arc(0, -radius * 0.2, radius * 0.36, 0, 2 * Math.PI);
+	ctx.fill();
+	ctx.beginPath();
+	ctx.ellipse(0, radius * 0.86, radius * 0.68, radius * 0.56, 0, 0, 2 * Math.PI);
 	ctx.fill();
 };
 
-const flagFace: PinFace = (ctx, center) => {
-	const size = 14;
-	ctx.translate(center - size / 2, center - size / 2);
-	ctx.scale(size / 24, size / 24);
-	ctx.fill(new Path2D(mdiFlagVariant));
-};
+const imageFace =
+	(image: HTMLImageElement): Face =>
+	(ctx, radius) =>
+		ctx.drawImage(image, -radius, -radius, radius * 2, radius * 2);
 
 function lazy<T>(make: () => T): () => T {
 	let value: T | undefined;
 	return () => (value ??= make());
 }
 
-const GUESS_PIN = lazy(() => drawPin("guess", GUESS_COLOR, dotFace));
-export const TRUTH_PIN = lazy(() => drawPin("truth", TRUTH_COLOR, flagFace));
-const NUMBERED_TRUTH_PIN = lazy(() => drawPin("truth-numbered", TRUTH_COLOR));
-
-const imageFace =
-	(image: HTMLImageElement): PinFace =>
-	(ctx, center, radius) => {
-		ctx.beginPath();
-		ctx.arc(center, center, radius, 0, 2 * Math.PI);
-		ctx.clip();
-		ctx.drawImage(image, center - radius, center - radius, radius * 2, radius * 2);
-	};
+const FIGURE_PIN = lazy(() => pinIcon("guess", GUESS_RADIUS, figureFace));
 
 function loadImage(url: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
@@ -248,38 +304,63 @@ export function useGitHubAvatar(): string | null {
 
 export const avatarPinSetting = pluginSetting("localguessr", "avatarPin", true);
 
-/** The player's guess pin: their GitHub avatar when signed in and chosen, else the default. */
-export function useGuessPin(): () => PinIcon {
+/** The game's pins: the player's guess, the answer, and each round's numbered answer, the
+ *  answers' cloth in the app's accent. */
+export interface Pins {
+	guess: () => PinIcon;
+	answer: () => PinIcon;
+	round: (n: number) => PinIcon;
+}
+
+export function usePins(): Pins {
+	const [prefs] = useLocalStorage(MAP_EMBED_PREFS);
+	const accent = resolveSvColorHex(prefs.svColor);
 	const [avatarPin] = avatarPinSetting.use();
 	const avatarUrl = useGitHubAvatar();
 	const avatar = useAsync(
 		() =>
 			avatarPin && avatarUrl
 				? loadImage(avatarUrl).then((image) =>
-						drawPin(`avatar:${avatarUrl}`, GUESS_COLOR, imageFace(image)),
+						pinIcon(`avatar:${avatarUrl}`, GUESS_RADIUS, imageFace(image)),
 					)
 				: null,
 		[avatarPin, avatarUrl],
 	).ok();
-	return useMemo(() => (avatar ? () => avatar : GUESS_PIN), [avatar]);
+	const answers = useMemo(() => {
+		const face = answerFace(accent);
+		const rounds = new Map<number, PinIcon>();
+		return {
+			answer: lazy(() => pinIcon(`answer:${accent}`, ANSWER_RADIUS, face)),
+			round: (n: number) => {
+				let icon = rounds.get(n);
+				if (!icon) rounds.set(n, (icon = pinIcon(`round:${accent}:${n}`, ANSWER_RADIUS, face, n)));
+				return icon;
+			},
+		};
+	}, [accent]);
+	return useMemo(
+		() => ({ guess: avatar ? () => avatar : FIGURE_PIN, ...answers }),
+		[avatar, answers],
+	);
 }
 
 export function pinLayers<T extends LatLng>(
 	id: string,
 	pins: T[],
-	icon: () => PinIcon,
+	icon: (pin: T) => PinIcon,
 	pickable: boolean,
-	opacity = 1,
+	{ opacity = 1, scale = 1 }: { opacity?: number; scale?: number } = {},
 ) {
 	return new IconLayer<T>({
 		id,
 		data: pins,
 		getPosition: (d) => [d.lng, d.lat],
 		getIcon: icon,
-		getSize: PIN_SIZE,
+		getSize: (d) => icon(d).size * scale,
 		sizeUnits: "pixels",
 		opacity,
 		pickable,
+		updateTriggers: { getIcon: icon, getSize: [icon, scale] },
 	});
 }
 
@@ -321,7 +402,7 @@ export function replayLayers(
 	results: Pick<RoundResult, "location" | "guess">[],
 	highlighted: number | null,
 	ropeZoom: number | null,
-	guessPin: () => PinIcon,
+	pins: Pins,
 ) {
 	const group = (rounds: number[], id: string, opacity: number) => {
 		const truths: ReplayPin[] = rounds.map((round) => {
@@ -340,20 +421,10 @@ export function replayLayers(
 			...(ropeZoom !== null && pairs.length > 0
 				? [resultLineLayer(`${id}-line`, pairs, ropeZoom, opacity)]
 				: []),
-			pinLayers(`${id}-guess`, guesses, guessPin, true, opacity),
-			pinLayers(`${id}-truth`, truths, NUMBERED_TRUTH_PIN, true, opacity),
-			new TextLayer<ReplayPin>({
-				id: `${id}-n`,
-				data: truths,
-				getPosition: (d) => [d.lng, d.lat],
-				getText: (d) => String(d.round + 1),
-				getSize: 12,
-				getColor: [255, 255, 255],
-				fontFamily: '"Open Sans", sans-serif',
-				fontWeight: 700,
-				characterSet: "auto",
+			pinLayers(`${id}-guess`, guesses, pins.guess, true, { opacity, scale: REPLAY_SCALE }),
+			pinLayers(`${id}-truth`, truths, (d) => pins.round(d.round + 1), true, {
 				opacity,
-				pickable: false,
+				scale: REPLAY_SCALE,
 			}),
 		];
 	};

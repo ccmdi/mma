@@ -4,7 +4,7 @@ import { boundsOfCoords } from "@/lib/geo/geo";
 import { useLocalStorage } from "@/lib/hooks/useLocalStorage";
 import { MAP_EMBED_PREFS } from "@/store/mapEmbedPrefs";
 import type { RoundResult } from "./game";
-import { replayLayers, useGameMap, useGuessPin, useRopeZoom, type ReplayPin } from "./gameMap";
+import { replayLayers, useGameMap, usePins, useRopeZoom, type ReplayPin } from "./gameMap";
 
 export function ReplayMap({
 	results,
@@ -39,20 +39,20 @@ export function ReplayMap({
 		{ onReady: frame },
 	);
 	const ropeZoom = useRopeZoom(hostRef, ready);
-	const guessPin = useGuessPin();
+	const pins = usePins();
 
 	useEffect(() => {
 		const overlay = overlayRef.current;
 		if (!overlay || !ready) return;
 		overlay.setProps({
-			layers: replayLayers(results, highlighted, ropeZoom, guessPin),
+			layers: replayLayers(results, highlighted, ropeZoom, pins),
 			onClick: (info) => {
 				const pin = info.object as ReplayPin | undefined;
 				if (pin) onOpenRoundRef.current(pin.round);
 			},
 			onHover: (info) => hostRef.current?.setCursor(info.object ? "pointer" : null),
 		});
-	}, [hostRef, overlayRef, ready, results, highlighted, ropeZoom, guessPin]);
+	}, [hostRef, overlayRef, ready, results, highlighted, ropeZoom, pins]);
 
 	return (
 		<div className="lg-summary__map">
