@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
-import { mdiDeleteOutline, mdiEarth, mdiHistory, mdiRestart } from "@mdi/js";
+import { mdiDeleteOutline, mdiEarth, mdiHistory, mdiPlay, mdiRestart } from "@mdi/js";
 import { Icon } from "@/components/primitives/Icon";
 import { Store } from "@/store/store";
 import { Sidebar, Section, Field, SegmentedControl } from "@/components/primitives/Sidebar";
@@ -83,9 +83,7 @@ function SavedGameCard({
 						label={t("Discard")}
 						onClick={() => onDiscard(game)}
 					/>
-					<Button small onClick={() => onResume(game)}>
-						{t("Resume")}
-					</Button>
+					<IconButton icon={mdiPlay} label={t("Resume")} onClick={() => onResume(game)} />
 				</>
 			}
 		>
@@ -463,11 +461,6 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 									<option value="state">{t("State or region")}</option>
 								</NSelect>
 							</Field>
-							{config.streakMode !== "off" && getGlobalStreak(config.streakMode) > 0 && (
-								<p className="lg-sidebar__streak">
-									{t("Current streak: {n}", { n: getGlobalStreak(config.streakMode) })}
-								</p>
-							)}
 						</Section>
 
 						{saved.length > 0 && (
