@@ -7,6 +7,7 @@ import {
 	mdiCheck,
 	mdiClose,
 	mdiHome,
+	mdiArrowULeftTop,
 	mdiNavigation,
 	mdiBookmarkOutline,
 	mdiBookmark,
@@ -260,6 +261,9 @@ export function RoundPlayer({
 			// warmed next round by then, not this one.
 			if (showResult) return;
 			if (e.key === "r") return act(() => panoRef.current?.returnToSpawn());
+			if (e.key === "z" && game.config.movementMode === "moving") {
+				return act(() => panoRef.current?.previousPano());
+			}
 			if (e.key === "n" && game.config.movementMode !== "nmpz") {
 				return act(() => panoRef.current?.pointNorth());
 			}
@@ -284,7 +288,7 @@ export function RoundPlayer({
 		};
 		document.addEventListener("keydown", handler, true);
 		return () => document.removeEventListener("keydown", handler, true);
-	}, [inspecting, showResult, guess, submit, advance, onExit]);
+	}, [inspecting, showResult, guess, submit, advance, onExit, game.config.movementMode]);
 
 	if (!round) return null;
 
@@ -381,6 +385,18 @@ export function RoundPlayer({
 						overlay
 						onClick={() => panoRef.current?.returnToSpawn()}
 					/>
+					{game.config.movementMode === "moving" && (
+						<IconButton
+							className="lg-round__tool"
+							icon={mdiArrowULeftTop}
+							size={20}
+							label={t("Previous panorama")}
+							tooltip={t("Previous panorama (Z)")}
+							tooltipSide="right"
+							overlay
+							onClick={() => panoRef.current?.previousPano()}
+						/>
+					)}
 					{game.config.movementMode !== "nmpz" && (
 						<IconButton
 							className="lg-round__tool"

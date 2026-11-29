@@ -13,6 +13,8 @@ export interface PanoHandle {
 	pointNorth: () => void;
 	setCheckpoint: () => boolean;
 	returnToCheckpoint: () => boolean;
+	/** Steps back to the panorama walked from, keeping the view. */
+	previousPano: () => boolean;
 }
 
 function toLocation(round: RoundLocation) {
@@ -61,6 +63,7 @@ export function PanoView({
 	const spawnRef = useRef(round);
 	spawnRef.current = round;
 	const checkpointRef = useRef<(CameraFrame & Pick<PanoRef, "panoId">) | null>(null);
+	const trailRef = useRef<{ here: string | null; behind: string[] }>({ here: null, behind: [] });
 
 	useImperativeHandle(
 		ref,
@@ -86,6 +89,14 @@ export function PanoView({
 				checkpointRef.current = null;
 				return true;
 			},
+			previousPano: () => {
+				const trail = trailRef.current;
+				const back = trail.behind.pop();
+				if (!back) return false;
+				trail.here = back;
+				pano.jump(back, pano.pov());
+				return true;
+			},
 		}),
 		[pano],
 	);
@@ -102,10 +113,23 @@ export function PanoView({
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- borrow for the whole game
 	}, []);
 
+	useEffect(
+		() =>
+			pano.on("pano_changed", () => {
+				const id = pano.panoId();
+				const trail = trailRef.current;
+				if (!id || id === trail.here) return;
+				if (trail.here) trail.behind.push(trail.here);
+				trail.here = id;
+			}),
+		[pano],
+	);
+
 	useEffect(() => {
 		let cancelled = false;
 		setError(null);
 		checkpointRef.current = null;
+		trailRef.current = { here: null, behind: [] };
 
 		void (async () => {
 			await loadOpenSV();
