@@ -191,18 +191,21 @@ async function rebuild() {
 }
 
 export function init(): () => void {
-  const host = MapHost.get();
-  if (!host) throw new Error("No map instance");
-
-  overlay = host.createDeckOverlay();
-  void rebuild();
-
   let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
   const rebuildSoon = () => {
     clearTimeout(rebuildTimer);
     rebuildTimer = setTimeout(() => void rebuild(), 100);
   };
   const offs = [
+    MapHost.each((host) => {
+      const drawn = host.createDeckOverlay();
+      overlay = drawn;
+      void rebuild();
+      return () => {
+        drawn.finalize();
+        if (overlay === drawn) overlay = null;
+      };
+    }),
     on("scene:changed", rebuildSoon),
     project.layers.on(() => void rebuild()),
     project.gradients.on(() => void rebuild()),
@@ -211,9 +214,5 @@ export function init(): () => void {
   return () => {
     offs.forEach((off) => off());
     clearTimeout(rebuildTimer);
-    if (overlay) {
-      overlay.finalize();
-      overlay = null;
-    }
   };
 }

@@ -52,14 +52,15 @@ beforeAll(async () => {
 		Query: { read: async () => [] },
 		selectorForPick: () => ({ type: "Everything" }),
 		MapHost: {
-			get: () => ({
-				createDeckOverlay: () => ({
-					setProps: ({ layers }: { layers: { props: { id: string; opacity: number } }[] }) => {
-						drawn = layers.map((l) => l.props);
-					},
-					finalize: () => {},
+			each: (attach: (host: unknown) => () => void) =>
+				attach({
+					createDeckOverlay: () => ({
+						setProps: ({ layers }: { layers: { props: { id: string; opacity: number } }[] }) => {
+							drawn = layers.map((l) => l.props);
+						},
+						finalize: () => {},
+					}),
 				}),
-			}),
 		},
 		on: () => () => {},
 	});
