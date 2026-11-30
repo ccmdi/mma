@@ -5310,7 +5310,8 @@ body {
    suppresses the editor shell underneath. */
 body:has([data-plugin-overlay]) .split-handle,
 body:has([data-plugin-overlay]) .embed-controls,
-body:has([data-plugin-overlay]) .map-meta {
+body:has([data-plugin-overlay]) .map-meta,
+body:has([data-plugin-overlay]) .bottom-bar {
 	display: none;
 }
 
