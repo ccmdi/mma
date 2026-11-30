@@ -93,6 +93,24 @@ export function clamp(val: number, a: Range | number, b?: number): number {
 	return Math.min(max, Math.max(min, val));
 }
 
+/** A partial replacement or a transformation of the current value. */
+export type Update<T> = Partial<T> | ((current: Readonly<T>) => Partial<T>);
+
+/** Partial replacements and transformations applied to values. @api @unstable */
+export const Update = Object.freeze({
+	/** Merge an object update or replace a scalar with its updated value. */
+	apply<T>(current: T, update: Update<T>): T {
+		const patch =
+			typeof update === "function"
+				? (update as (value: Readonly<T>) => Partial<T>)(current)
+				: update;
+		if (patch === current) return current;
+		return (
+			current !== null && typeof current === "object" ? { ...current, ...patch } : patch
+		) as T;
+	},
+});
+
 /** Step `step` places through a non-empty list from `current`, wrapping at both ends.
  *  A `current` that isn't in the list behaves as if it sat just before the first item. */
 export function cycle<T>(items: readonly T[], current: T | null, step = 1): T {

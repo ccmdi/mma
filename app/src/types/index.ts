@@ -1,6 +1,6 @@
 import type { Cmd } from "@/lib/commands";
 export type Selector = Parameters<Cmd["storeRead"]>[1][number];
-import type { FieldDef, Location, ValueRecord } from "@/bindings.gen";
+import type { CameraFrame, FieldDef, Location, ValueRecord } from "@/bindings.gen";
 import type { FieldType } from "@/bindings.consts";
 import { nowUnix } from "@/lib/util/util";
 import type { RequireNonNull } from "@/types/util";
@@ -29,8 +29,8 @@ export interface Tag {
 /** A change to some of row `id`'s fields. */
 export type Patch<T extends { id: unknown }> = Partial<T> & Pick<T, "id">;
 
-/** Street View camera orientation (POV). */
-export type LocationPOV = Pick<Location, "heading" | "pitch" | "zoom">;
+/** A panorama camera's orientation and zoom. */
+export type LocationPOV = CameraFrame & Pick<Location, "zoom">;
 /** A view on a specific panorama. */
 export type PanoView = LocationPOV & RequireNonNull<Pick<Location, "panoId">>;
 /** The camera fields a Location and the live Street View viewer share. */

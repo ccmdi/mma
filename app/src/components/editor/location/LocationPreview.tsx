@@ -1,3 +1,4 @@
+import { Movement } from "@/lib/sv/movement";
 import { memo, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Store } from "@/store/store";
 import { Location } from "@/store/location";
@@ -182,7 +183,7 @@ export function LocationPreview() {
 	}, [isFullscreen, appSettings.showFullscreenTagbar, appSettings.showFullscreenDatePicker]);
 	const pano = usePano();
 	useEvent("viewport-lock:changed");
-	const lockInfo = pano.lockedView();
+	const lockInfo = pano.camera.lock.value;
 
 	// A chosen date pins the draft to that pano; Default floats it on the pano Google resolves for the position.
 	const handleDateChange = useCallback(
@@ -195,7 +196,7 @@ export function LocationPreview() {
 	);
 
 	const handleSave = useCallback(async () => {
-		if (!location || !pano.exists()) return;
+		if (!location || !pano.exists) return;
 		if (origin === "import") {
 			Editor.close();
 			return;
@@ -204,7 +205,7 @@ export function LocationPreview() {
 		// Save with the live camera. Pending enrichment joins the saved location
 		// and its undo step when it finishes.
 		const saved = await save({
-			...pano.captureView(),
+			...pano.camera.stored,
 			tags: await pendingTagIds(pendingTags),
 		});
 		if (saved == null) return;
@@ -243,7 +244,7 @@ export function LocationPreview() {
 	// stable (it is a memo'd PanoControls prop).
 	const handleReturnToSpawn = useCallback(async () => {
 		const loc = Editor.get().open?.spawn;
-		if (!loc || !pano.exists()) return;
+		if (!loc || !pano.exists) return;
 		if ((await pano.show(loc)).status === "cancelled") return;
 		await edit((location) => setPinned(location, false));
 	}, [pano, edit]);
@@ -301,10 +302,10 @@ export function LocationPreview() {
 				>
 					<div className="location-preview__embed">
 						<div style={{ position: "absolute", inset: 0 }} ref={panoMount} />
-						{appSettings.defaultMovementMode === "nmpz" && (
+						{!Movement.get(appSettings.defaultMovementMode).look && (
 							<div style={{ position: "absolute", inset: 0, zIndex: 1 }} />
 						)}
-						{location && pano.exists() && (
+						{location && pano.exists && (
 							<PanoControls
 								isFullscreen={isFullscreen}
 								onFullscreen={handleFullscreen}

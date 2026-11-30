@@ -1,3 +1,4 @@
+import { Movement } from "@/lib/sv/movement";
 import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { Editor } from "@/store/editor";
@@ -43,7 +44,7 @@ import {
 	type StreakMode,
 } from "./game";
 import { GuessMap, type ResultPin } from "./GuessMap";
-import { PanoView, type PanoHandle } from "./PanoView";
+import { PanoView } from "./PanoView";
 import { RoundTagBar } from "./RoundTagBar";
 import { IconButton } from "@/components/primitives/IconButton";
 import { StreetView } from "@/lib/sv/streetView";
@@ -143,10 +144,10 @@ export function RoundPlayer({
 	inspecting: boolean;
 }) {
 	const round = currentRound(game);
-	const panoRef = useRef<PanoHandle>(null);
 	const [guess, setGuess] = useState<LatLng | null>(null);
 	const [submitting, setSubmitting] = useState(false);
-	const [hasCheckpoint, setHasCheckpoint] = useState(false);
+	const [checkpoint, setCheckpoint] = useState<(() => boolean) | null>(null);
+	const hasCheckpoint = checkpoint !== null;
 	const [opening, setOpening] = useState(false);
 	const [panoShown, setPanoShown] = useState(false);
 	const settings = useSettings();
@@ -157,11 +158,28 @@ export function RoundPlayer({
 	const lastResult = game.results.at(-1) ?? null;
 	const last = isLastRound(game);
 	const pano = usePano();
+	const activePano = inspecting ? null : pano;
+	const movement = Movement.get(game.config.movementMode);
 	const recordedRound = useRef<number | null>(null);
+
+	const returnToSpawn = useCallback(() => {
+		if (round)
+			activePano?.jump(round, {
+				heading: round.heading,
+				pitch: round.pitch,
+			});
+	}, [activePano, round]);
+	const markCheckpoint = useCallback(() => {
+		const restore = activePano?.remember(activePano.camera.orientation);
+		if (restore) setCheckpoint(() => restore);
+	}, [activePano]);
+	const restoreCheckpoint = useCallback(() => {
+		if (activePano && checkpoint?.()) setCheckpoint(null);
+	}, [activePano, checkpoint]);
 
 	useEffect(() => {
 		if (!round || !panoShown || showResult || recordedRound.current === game.index) return;
-		const panoId = pano.panoId();
+		const panoId = pano.panoId;
 		if (!panoId) return;
 		recordedRound.current = game.index;
 		void Seen.record(
@@ -181,7 +199,7 @@ export function RoundPlayer({
 	useEffect(() => {
 		setGuess(null);
 		setSubmitting(false);
-		setHasCheckpoint(false);
+		setCheckpoint(null);
 	}, [game.index]);
 
 	useEffect(() => {
@@ -267,21 +285,21 @@ export function RoundPlayer({
 			// warmed next round by then, not this one.
 			if (showResult) return;
 			if (e.key === "v") return act(() => setBare((v) => !v));
-			if (e.key === "r") return act(() => panoRef.current?.returnToSpawn());
-			if (e.key === "z" && game.config.movementMode === "moving") {
-				return act(() => panoRef.current?.previousPano());
+			if (e.key === "r") return act(returnToSpawn);
+			if (e.key === "z" && movement.move) {
+				return act(() => activePano?.back());
 			}
-			if (e.key === "n" && game.config.movementMode !== "nmpz") {
-				return act(() => panoRef.current?.pointNorth());
+			if (e.key === "n" && movement.look) {
+				return act(() => activePano?.camera.turn(activePano.camera.north));
 			}
-			if (e.key === "c" && game.config.movementMode === "moving") {
+			if (e.key === "c" && movement.move) {
 				return act(() => {
-					if (panoRef.current?.setCheckpoint()) setHasCheckpoint(true);
+					markCheckpoint();
 				});
 			}
-			if (e.key === "b" && game.config.movementMode === "moving") {
+			if (e.key === "b" && movement.move) {
 				return act(() => {
-					if (panoRef.current?.returnToCheckpoint()) setHasCheckpoint(false);
+					restoreCheckpoint();
 				});
 			}
 			if (e.key === "h") {
@@ -295,7 +313,20 @@ export function RoundPlayer({
 		};
 		document.addEventListener("keydown", handler, true);
 		return () => document.removeEventListener("keydown", handler, true);
-	}, [inspecting, showResult, guess, submit, advance, onExit, onRestart, game.config.movementMode]);
+	}, [
+		inspecting,
+		showResult,
+		guess,
+		submit,
+		advance,
+		onExit,
+		onRestart,
+		movement,
+		activePano,
+		returnToSpawn,
+		markCheckpoint,
+		restoreCheckpoint,
+	]);
 
 	if (!round) return null;
 
@@ -309,7 +340,6 @@ export function RoundPlayer({
 			<div className="lg-round__pano" aria-hidden={showResult}>
 				{!inspecting && (
 					<PanoView
-						ref={panoRef}
 						round={round}
 						movementMode={game.config.movementMode}
 						preload={showResult ? (game.locations[game.index + 1] ?? null) : null}
@@ -399,9 +429,9 @@ export function RoundPlayer({
 						tooltip={t("Return to start (R)")}
 						tooltipSide="right"
 						overlay
-						onClick={() => panoRef.current?.returnToSpawn()}
+						onClick={returnToSpawn}
 					/>
-					{game.config.movementMode === "moving" && (
+					{movement.move && (
 						<IconButton
 							className="lg-round__tool"
 							icon={mdiArrowULeftTop}
@@ -410,10 +440,10 @@ export function RoundPlayer({
 							tooltip={t("Previous panorama (Z)")}
 							tooltipSide="right"
 							overlay
-							onClick={() => panoRef.current?.previousPano()}
+							onClick={() => activePano?.back()}
 						/>
 					)}
-					{game.config.movementMode !== "nmpz" && (
+					{movement.look && (
 						<IconButton
 							className="lg-round__tool"
 							icon={mdiNavigation}
@@ -422,10 +452,10 @@ export function RoundPlayer({
 							tooltip={t("Point north (N)")}
 							tooltipSide="right"
 							overlay
-							onClick={() => panoRef.current?.pointNorth()}
+							onClick={() => activePano?.camera.turn(activePano.camera.north)}
 						/>
 					)}
-					{game.config.movementMode === "moving" && (
+					{movement.move && (
 						<IconButton
 							className="lg-round__tool"
 							icon={hasCheckpoint ? mdiBookmark : mdiBookmarkOutline}
@@ -437,9 +467,9 @@ export function RoundPlayer({
 							active={hasCheckpoint}
 							onClick={() => {
 								if (hasCheckpoint) {
-									if (panoRef.current?.returnToCheckpoint()) setHasCheckpoint(false);
+									restoreCheckpoint();
 								} else {
-									if (panoRef.current?.setCheckpoint()) setHasCheckpoint(true);
+									markCheckpoint();
 								}
 							}}
 						/>

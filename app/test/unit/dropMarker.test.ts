@@ -60,7 +60,7 @@ describe("Pano.capture", () => {
 	it("returns zoom in the stored domain, so a fully-out view reads as unset", async () => {
 		await Pano.ready();
 		Pano.jump("live-pano");
-		liveZoom.value = Pano.zoomScale.range.min;
+		liveZoom.value = Pano.zoom.min;
 		expect(Pano.capture()?.zoom).toBe(0);
 		liveZoom.value = 2.5;
 	});

@@ -1,3 +1,4 @@
+import type { MovementMode as PanoMovementMode } from "@/lib/sv/movement";
 import type { GeoResult, Location, Pano } from "@/bindings.gen";
 import type { LatLng, PanoCapture, Selector } from "@/types";
 import { distMeters } from "@/lib/geo/geo";
@@ -11,7 +12,7 @@ import { Query } from "@/store/query";
 import { selection } from "@/store/selections";
 import { shuffle } from "@/lib/util/util";
 
-export type MovementMode = "moving" | "noMove" | "nmpz";
+export type MovementMode = Exclude<PanoMovementMode, "no-move"> | "noMove";
 export type RoundMode = "classic" | "infinite";
 export type TimerMode = "off" | "countdown" | "countup";
 export type StreakMode = "off" | "country" | "state";

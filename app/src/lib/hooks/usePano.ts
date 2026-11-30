@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, type Context } from "react";
 import { Pano, type PanoEvent, type PanoViewer } from "@/lib/sv/pano";
 
-export const PanoContext = createContext<PanoViewer>(Pano);
+export const PanoContext: Context<PanoViewer> = createContext(Pano);
 
 export function usePano(): PanoViewer {
 	return useContext(PanoContext);

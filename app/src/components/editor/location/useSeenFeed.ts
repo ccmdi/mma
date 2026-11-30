@@ -41,7 +41,7 @@ export function useSeenFeed() {
 	useEffect(() => {
 		if (location?.id == null) return;
 		return () => {
-			if (pano.exists()) Seen.flush(pano);
+			if (pano.exists) Seen.flush(pano);
 		};
 	}, [pano, location?.id]);
 }

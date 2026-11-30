@@ -22,16 +22,19 @@ export function usePanoSession() {
 	useEffect(() => {
 		if (!location) return;
 		let cancelled = false;
-		const settle = debounce(() => Editor.trail.face(pano.pov().heading), VIEW_SETTLE_MS);
+		const settle = debounce(
+			() => Editor.trail.face(pano.camera.orientation.heading),
+			VIEW_SETTLE_MS,
+		);
 
 		const offStatus = pano.on("loaded", () => {
-			const panoId = pano.panoId();
-			const position = pano.position();
+			const panoId = pano.panoId;
+			const position = pano.position;
 			if (!panoId || !position) return;
 			void edit({ panoId, ...position });
 			Editor.trail.push(position.lng, position.lat);
 			settle.cancel();
-			Editor.trail.face(pano.pov().heading);
+			Editor.trail.face(pano.camera.orientation.heading);
 		});
 		const offPov = pano.on("pov_changed", settle.schedule);
 

@@ -1,3 +1,4 @@
+import { Movement } from "@/lib/sv/movement";
 /* eslint-disable react-refresh/only-export-components */
 import { memo, useEffect, useRef, useState, useCallback } from "react";
 import { Tag } from "@/store/tag";
@@ -50,7 +51,10 @@ export function Compass() {
 	const pano = usePano();
 	const ref = useRef<HTMLDivElement>(null);
 	usePanoEvent("pov_changed", () => {
-		ref.current?.style.setProperty("--heading", `${(-pano.pov().heading).toFixed(2)}deg`);
+		ref.current?.style.setProperty(
+			"--heading",
+			`${(-pano.camera.orientation.heading).toFixed(2)}deg`,
+		);
 	});
 	return (
 		<div ref={ref} className="compass">
@@ -82,7 +86,7 @@ export function CompassTape() {
 	const innerRef = useRef<HTMLDivElement>(null);
 	usePanoEvent("pov_changed", () => {
 		if (innerRef.current)
-			innerRef.current.style.transform = `translateX(${(-pano.pov().heading * TAPE_PX_PER_DEG).toFixed(1)}px)`;
+			innerRef.current.style.transform = `translateX(${(-pano.camera.orientation.heading * TAPE_PX_PER_DEG).toFixed(1)}px)`;
 	});
 
 	const ticks: { deg: number; label?: string }[] = [];
@@ -139,15 +143,15 @@ export function sendHideCar(hide: boolean) {
 
 function CompassControl() {
 	const pano = usePano();
-	const [links, setLinks] = useState(pano.links);
+	const [links, setLinks] = useState(() => pano.links);
 	const controlRef = useRef<HTMLDivElement>(null);
 
-	usePanoEvent("links_changed", () => setLinks(pano.links()));
+	usePanoEvent("links_changed", () => setLinks(pano.links));
 
 	usePanoEvent(
 		"pov_changed",
 		() => {
-			const h = pano.pov().heading;
+			const h = pano.camera.orientation.heading;
 			controlRef.current?.querySelectorAll<HTMLElement>(".compass-control__link").forEach((btn) => {
 				btn.classList.toggle("is-active", Math.abs(h - Number(btn.dataset.heading ?? 0)) < 1);
 			});
@@ -169,7 +173,7 @@ function CompassControl() {
 						tooltip={t("Click to point north (N). Ctrl+click to cycle through linked panoramas.")}
 						tooltipSide="right"
 						className="compass-control__button"
-						onClick={(e) => (e.ctrlKey ? pano.turnToNextLink() : pano.pointNorth())}
+						onClick={(e) => pano.camera.turn(e.ctrlKey ? pano.camera.next : pano.camera.north)}
 					/>
 					{links.map((link) => (
 						<button
@@ -177,7 +181,7 @@ function CompassControl() {
 							className="compass-control__link"
 							data-heading={(link.heading ?? 0).toFixed(2)}
 							style={{ "--heading": `${(link.heading ?? 0).toFixed(2)}deg` } as React.CSSProperties}
-							onClick={() => pano.turnTo({ heading: link.heading ?? 0, pitch: 0 })}
+							onClick={() => pano.camera.turn({ heading: link.heading ?? 0, pitch: 0 })}
 						>
 							<Icon path={mdiChevronUp} />
 						</button>
@@ -190,9 +194,9 @@ function CompassControl() {
 
 function ZoomControl() {
 	const pano = usePano();
-	const [atMin, setAtMin] = useState(() => pano.zoom() <= pano.zoomScale.range.min);
+	const [atMin, setAtMin] = useState(() => pano.zoom.isMin);
 	usePanoEvent("zoom_changed", () => {
-		setAtMin(pano.zoom() <= pano.zoomScale.range.min);
+		setAtMin(pano.zoom.isMin);
 	});
 
 	return (
@@ -202,20 +206,25 @@ function ZoomControl() {
 			style={{ inset: "auto auto 112px 0px" }}
 		>
 			<div className="map-control map-control--button">
-				<IconButton icon={mdiPlus} label={t("Zoom in")} tooltipSide="right" onClick={pano.zoomIn} />
+				<IconButton
+					icon={mdiPlus}
+					label={t("Zoom in")}
+					tooltipSide="right"
+					onClick={pano.zoom.in}
+				/>
 				<IconButton
 					icon={mdiImageFilterCenterFocus}
 					label={t("Reset zoom")}
 					tooltipSide="right"
 					disabled={atMin}
-					onClick={pano.resetZoom}
+					onClick={pano.zoom.reset}
 				/>
 				<IconButton
 					icon={mdiMinus}
 					label={t("Zoom out")}
 					tooltipSide="right"
 					disabled={atMin}
-					onClick={pano.zoomOut}
+					onClick={pano.zoom.out}
 				/>
 			</div>
 		</div>
@@ -232,11 +241,11 @@ function ReturnToSpawnControl({
 	const [hasChanged, setHasChanged] = useState(false);
 	const checkChanged = () => {
 		if (!location) return;
-		const { heading, pitch } = pano.pov();
+		const { heading, pitch } = pano.camera.orientation;
 		setHasChanged(
 			heading !== location.heading ||
 				pitch !== location.pitch ||
-				pano.zoom() !== pano.zoomScale.display(location.zoom),
+				pano.zoom.value !== pano.zoom.from(location.zoom),
 		);
 	};
 	usePanoEvent("pov_changed", checkChanged, [location]);
@@ -268,7 +277,7 @@ function CoordinateControl() {
 	const altitude = onScreen.ok()?.currentPano?.altitude ?? 0;
 	// Zoom ticks every frame of a pinch, so the text is written straight to the DOM.
 	const updateDisplay = useCallback(() => {
-		const zoom = pano.zoom().toFixed(2);
+		const zoom = pano.zoom.value.toFixed(2);
 		if (textRef.current)
 			textRef.current.textContent =
 				altitude === 0
@@ -343,11 +352,10 @@ export const PanoControls = memo(function PanoControls({
 
 	// Built from the LIVE pano, not the saved location: the link shares what you're looking at.
 	const buildMapsUrl = useCallback(() => {
-		const panoId = pano.panoId();
-		const position = pano.position();
+		const panoId = pano.panoId;
+		const position = pano.position;
 		if (!panoId || !position) return null;
-		const { heading, pitch } = pano.pov();
-		return StreetView.mapsUrl({ ...position, heading, pitch, zoom: pano.zoom(), panoId });
+		return StreetView.mapsUrl({ ...position, ...pano.camera.value, panoId });
 	}, [pano]);
 
 	const openInMaps = useCallback(() => {
@@ -453,7 +461,7 @@ export const PanoControls = memo(function PanoControls({
 						>
 							<button
 								ref={jumpForwardRef}
-								disabled={vis.defaultMovementMode !== "moving"}
+								disabled={!Movement.get(vis.defaultMovementMode).move}
 								onClick={() => void pano.jumpAhead(0)}
 								aria-label={t("Jump forward {distance} ({key})", {
 									distance: jumpDistance,
@@ -472,7 +480,7 @@ export const PanoControls = memo(function PanoControls({
 						>
 							<button
 								ref={jumpBackwardRef}
-								disabled={vis.defaultMovementMode !== "moving"}
+								disabled={!Movement.get(vis.defaultMovementMode).move}
 								onClick={() => void pano.jumpAhead(180)}
 								aria-label={t("Jump backward {distance} ({key})", {
 									distance: jumpDistance,

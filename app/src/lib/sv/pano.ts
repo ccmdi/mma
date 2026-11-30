@@ -1,12 +1,20 @@
+import { LocationFlag } from "@/bindings.consts";
 import type * as bindings from "@/bindings.gen";
 import type { CameraFrame, Location } from "@/bindings.gen";
-import { isPinned, type LocationPOV, type PanoCapture, type PanoView } from "@/types";
-import { clamp, range, type Cancelled, type Ok } from "@/types/util";
+import {
+	createLocation,
+	isPinned,
+	type LocationPOV,
+	type PanoCapture,
+	type PanoView,
+} from "@/types";
+import { clamp, range, Update, type Cancelled, type Ok } from "@/types/util";
 import { getSettings, panoDisplayOptions } from "@/store/settings";
 import { google, loadOpenSV } from "@/lib/sv/opensv";
 import { patchOpenSV, setPanoHovered } from "@/lib/sv/opensvPatch";
 import { drawScaled, hasImagery, sceneCanvas } from "@/lib/sv/panoCapture";
-import { nearestHeading, normalizeHeading, reverseHeading, wrapDeg } from "@/lib/geo/geo";
+import { angularDelta, normalizeHeading, wrapDeg } from "@/lib/geo/geo";
+import { bestBy } from "@/lib/util/util";
 import { serial } from "@/lib/util/concurrent";
 import { latest } from "@/lib/util/latest";
 import { toast as showToast } from "@/lib/util/toast";
@@ -16,8 +24,7 @@ import { StreetView } from "@/lib/sv/streetView";
 
 export type Pano = bindings.Pano;
 export type PanoDestination = string | google.maps.LatLngLiteral;
-export type PanoViewer = Pick<Viewer, keyof Viewer>;
-export type PanoFrame = CameraFrame & { zoom?: number };
+export type PanoViewer = Readonly<Pick<Viewer, keyof Viewer>>;
 export type PanoEvent =
 	| "pov_changed"
 	| "zoom_changed"
@@ -29,42 +36,16 @@ export type PanoEvent =
 const REVEAL_MS = 280;
 const TURN_MS = 160;
 const RESOLUTION_CAP = 64;
-const KEYS_KEPT_FROM_MAP = new Set([
-	"arrowleft",
-	"arrowright",
-	"arrowup",
-	"arrowdown",
-	"w",
-	"a",
-	"s",
-	"d",
-	"+",
-	"-",
-	"=",
-]);
+const KEYS_KEPT_FROM_MAP = new Set(
+	"arrowleft arrowright arrowup arrowdown w a s d + - =".split(" "),
+);
 const CROSSHAIR_REGION = '.gm-style > div[role="region"]';
 
 const resolutions = new Map<string, Promise<string | null>>();
 
-function destination(loc: Location): PanoDestination {
-	if (isPinned(loc)) return loc.panoId;
-	return { lat: loc.lat, lng: loc.lng };
-}
-
 const frames = new Map<string, CameraFrame>();
-const ZOOM = range([-3, 4]);
 const PITCH = range([-89, 89]);
-
-/** Conversion between stored and display zoom, and one step in either direction. */
-const zoomScale = {
-	range: ZOOM,
-	/** Stored zero renders fully zoomed out. */
-	display: (stored: number) => (stored === 0 ? ZOOM.min : stored),
-	/** Fully zoomed out is stored as zero. */
-	stored: (display: number) => (display <= ZOOM.min ? 0 : display),
-	in: (z: number) => (z < 0 ? 0 : Math.min(ZOOM.max, z + 1)),
-	out: (z: number) => (z <= 0 ? ZOOM.min : z - 1),
-};
+const ZOOM = range([-3, 4]);
 
 /** An independent viewer with its own camera, requests, listeners and mounts. */
 class Viewer {
@@ -72,7 +53,7 @@ class Viewer {
 	private readonly options = panoDisplayOptions(getSettings());
 	private native: google.maps.StreetViewPanorama | undefined;
 	private readonly moves = latest<string | null>();
-	private activeTurn: { target: CameraFrame; stop: () => void } | null = null;
+	private activeTurn: { target: LocationPOV; stop: () => void } | null = null;
 	private readonly jumpsAhead = serial();
 	private readonly subscribers: Record<PanoEvent, Set<() => void>> = {
 		pov_changed: new Set(),
@@ -86,7 +67,8 @@ class Viewer {
 	private readonly mounts: HTMLElement[] = [];
 	private containerObserver: ResizeObserver | null = null;
 	private resizeFrame = 0;
-	private lock: (PanoFrame & { zoom: number }) | null = null;
+	private lock: Readonly<LocationPOV> | null = null;
+	private trail: { here: string | null; behind: string[] } = { here: null, behind: [] };
 	private readonly initialization = latest<void>();
 	private readonly loading = this.initialization.replace(async (signal) => {
 		await loadOpenSV();
@@ -104,25 +86,201 @@ class Viewer {
 		this.container.addEventListener("keyup", keepFromMap, true);
 	}
 
+	/** Create an independent panorama viewer. */
+	create = (): PanoViewer => new Viewer();
+
 	/** Wait for the viewer to initialize. */
 	ready = async (): Promise<PanoViewer> => {
 		const result = await this.loading;
 		if (result.status === "error") throw result.error;
-		if (result.status === "cancelled" || !this.exists())
+		if (result.status === "cancelled" || !this.exists)
 			throw new Error("Street View has been disposed");
 		return this;
 	};
 
-	exists = () => this.native !== undefined;
-	isLoaded = () => this.native?.getStatus() === "OK";
-	panoId = () => this.native?.getPano() || null;
-	position = () => this.native?.getPosition()?.toJSON() ?? null;
-	/** The camera offset held relative to each pano, or null while unlocked. */
-	lockedView = () => this.lock;
-	readonly zoomScale = zoomScale;
+	/** Whether the viewer is initialized and has not been disposed. */
+	get exists() {
+		return this.native !== undefined;
+	}
+	/** Whether the current panorama has loaded successfully. */
+	get isLoaded() {
+		return this.native?.getStatus() === "OK";
+	}
+	/** The current panorama id, or null before one loads. */
+	get panoId() {
+		return this.native?.getPano() || null;
+	}
+	/** The current coordinates, or null before a position loads. */
+	get position() {
+		const position = this.native?.getPosition()?.toJSON();
+		return position ? Object.freeze(position) : null;
+	}
+	/** The roads connected to the current panorama. */
+	get links() {
+		return Object.freeze(
+			(this.native?.getLinks() ?? [])
+				.filter((link) => link != null)
+				.map((link) => Object.freeze({ ...link })),
+		);
+	}
 
-	private resolve = (loc: Location): Promise<string | null> => {
-		const key = JSON.stringify([destination(loc), loc.lat, loc.lng]);
+	/** The camera's live zoom, viewport limits and stored representation. */
+	readonly zoom = ((pano: Viewer) =>
+		Object.freeze({
+			/** The zoom reported by the viewer. */
+			get value(): number {
+				return pano.native?.getZoom() ?? this.min;
+			},
+			/** The widest zoom supported by the viewer. */
+			get min(): number {
+				return ZOOM.min;
+			},
+			/** The closest zoom supported by the viewer. */
+			get max(): number {
+				return ZOOM.max;
+			},
+			/** Whether the camera is at its widest zoom. */
+			get isMin(): boolean {
+				return this.value <= this.min;
+			},
+			/** Whether the camera is at its closest zoom. */
+			get isMax(): boolean {
+				return this.value >= this.max;
+			},
+			/** The stored zoom, with zero representing the widest view. */
+			get stored(): number {
+				return this.isMin ? 0 : this.value;
+			},
+			/** Convert a stored zoom to the current viewport's zoom. */
+			from: (stored: number) => (stored === 0 ? pano.zoom.min : stored),
+			/** Set a real zoom or transform the current zoom to the given value. */
+			set: (update: Update<number>) => pano.native?.setZoom(Update.apply(pano.zoom.value, update)),
+			/** Move one zoom level closer. */
+			in: () => pano.zoom.set((value) => (value < 0 ? 0 : Math.min(pano.zoom.max, value + 1))),
+			/** Move one zoom level wider. */
+			out: () => pano.zoom.set((value) => (value <= 0 ? pano.zoom.min : value - 1)),
+			/** Open the widest view supported by this viewport. */
+			reset: () => pano.zoom.set(pano.zoom.min),
+		}))(this);
+
+	/** Camera values, composable directions and instant or animated movement. */
+	readonly camera = ((pano: Viewer) =>
+		Object.freeze({
+			/** The current heading, pitch and real zoom. */
+			get value(): Readonly<LocationPOV> {
+				const { heading = 0, pitch = 0 } = pano.native?.getPov() ?? {};
+				return Object.freeze({ heading, pitch, zoom: pano.zoom.value });
+			},
+			/** The current heading and pitch without zoom. */
+			get orientation(): Readonly<CameraFrame> {
+				const { heading, pitch } = this.value;
+				return Object.freeze({ heading, pitch });
+			},
+			/** The current camera with its widest zoom stored as zero. */
+			get stored(): Readonly<LocationPOV> {
+				return Object.freeze({ ...this.value, zoom: pano.zoom.stored });
+			},
+			/** Apply a partial camera or a transformation immediately. */
+			look: (update: Update<LocationPOV>): boolean => {
+				if (!pano.exists) return false;
+				const current = pano.camera.value;
+				const target = Update.apply(current, update);
+				return pano.write({
+					...target,
+					heading: wrapDeg(target.heading, 0),
+					pitch: clamp(target.pitch, PITCH),
+					zoom: target.zoom === current.zoom ? undefined : target.zoom,
+				});
+			},
+			/** Animate toward a partial camera or a transformation of the current camera. */
+			turn: (update: Update<LocationPOV>): boolean => {
+				if (!pano.exists) return false;
+				const current = pano.camera.value;
+				const target = Update.apply(current, update);
+				if (target === current) return false;
+				pano.animate(target);
+				return true;
+			},
+			/** Reserve an instant camera change until newer navigation supersedes it. */
+			reserve: () => pano.moves.bind(pano.write, () => false),
+			/** Face north, or look down at the widest zoom when already facing north. */
+			north: (current: Readonly<LocationPOV>): Partial<LocationPOV> => {
+				const { heading, pitch } = pano.activeTurn?.target ?? current;
+				return Math.abs(normalizeHeading(heading)) < 2
+					? { heading: 0, pitch: PITCH.min, zoom: pano.zoom.min }
+					: { heading: 0, pitch };
+			},
+			/** Face the connected road nearest the current heading. */
+			road: (current: Readonly<LocationPOV>): Partial<LocationPOV> => {
+				const { heading } = current;
+				const link = bestBy(
+					pano.links.filter((link) => link.heading != null),
+					(a, b) => angularDelta(a.heading!, heading) < angularDelta(b.heading!, heading),
+				);
+				return link ? { heading: link.heading!, pitch: 0 } : current;
+			},
+			/** Face the opposite direction. */
+			reverse: ({ heading }: Readonly<LocationPOV>) => ({
+				heading: normalizeHeading(heading + 180),
+			}),
+			/** Face the next connected road clockwise while the camera is still. */
+			next: (current: Readonly<LocationPOV>): Partial<LocationPOV> => {
+				if (pano.activeTurn) return current;
+				const { heading } = current;
+				const next = bestBy(pano.links, (a, b) => {
+					const da = wrapDeg((a.heading ?? 0) - heading, 0);
+					const db = wrapDeg((b.heading ?? 0) - heading, 0);
+					return db <= 0.01 || (da > 0.01 && da < db);
+				});
+				return next ? { heading: next.heading ?? 0, pitch: 0 } : current;
+			},
+			/** The camera offset held relative to each panorama. */
+			lock: Object.freeze({
+				/** The held camera offset, or null while unlocked. */
+				get value() {
+					return pano.lock;
+				},
+				/** Hold the current camera relative to each panorama, or release it. */
+				toggle: async (): Promise<boolean> => {
+					if (pano.lock) {
+						pano.lock = null;
+					} else {
+						const id = pano.panoId;
+						if (!id) return false;
+						const current = pano.camera.value;
+						const frame = await pano.frameOf(id);
+						if (!frame) return false;
+						pano.lock = Object.freeze({
+							heading: normalizeHeading(current.heading - frame.heading),
+							pitch: current.pitch - frame.pitch,
+							zoom: pano.zoom.value,
+						});
+					}
+					emitEvent("viewport-lock:changed");
+					return pano.lock !== null;
+				},
+				/** Apply the held offset to the current panorama. */
+				apply: async () => {
+					const id = pano.panoId;
+					if (!pano.lock || !id) return;
+					const look = pano.camera.reserve();
+					const frame = await pano.frameOf(id);
+					if (frame && pano.lock && pano.panoId === id)
+						look({
+							heading: normalizeHeading(frame.heading + pano.lock.heading),
+							pitch: frame.pitch + pano.lock.pitch,
+							zoom: pano.lock.zoom,
+						});
+				},
+			}),
+		}))(this);
+
+	private resolve = (view: PanoCapture & Partial<Location>): Promise<string | null> => {
+		const loc = createLocation({
+			...view,
+			flags: view.flags ?? (view.panoId ? LocationFlag.LoadAsPanoId : LocationFlag.None),
+		});
+		const key = JSON.stringify([isPinned(loc) ? loc.panoId : null, loc.lat, loc.lng]);
 		const cached = resolutions.get(key);
 		if (cached) return cached;
 		const pending = StreetView.resolve(loc).then(
@@ -151,24 +309,20 @@ class Viewer {
 			| HTMLElement
 			| undefined;
 
-	private look = (frame: PanoFrame) => {
-		if (!this.exists()) return false;
-		this.viewer.setPov({ heading: frame.heading, pitch: frame.pitch });
+	private write = (frame: Partial<LocationPOV>) => {
+		if (!this.exists) return false;
+		if (frame.heading !== undefined || frame.pitch !== undefined) {
+			const { heading, pitch } = { ...this.camera.orientation, ...frame };
+			this.viewer.setPov({ heading, pitch });
+		}
 		if (frame.zoom !== undefined) this.viewer.setZoom(frame.zoom);
 		return true;
 	};
 
-	private move = (to: PanoDestination, frame?: PanoFrame) => {
+	private move = (to: PanoDestination, frame?: Partial<LocationPOV>) => {
 		if (typeof to === "string") this.viewer.setPano(to);
 		else this.viewer.setPosition(to);
-		if (frame) this.look(frame);
-	};
-
-	private isAt = (to: PanoDestination): boolean => {
-		if (!this.isLoaded()) return false;
-		if (typeof to === "string") return this.panoId() === to;
-		const at = this.position();
-		return at?.lat === to.lat && at?.lng === to.lng;
+		if (frame) this.write(frame);
 	};
 
 	private build() {
@@ -185,12 +339,21 @@ class Viewer {
 			if (event !== "loaded")
 				this.listeners.push(this.viewer.addListener(event, () => this.emit(event)));
 		}
-		this.listeners.push(this.viewer.addListener("pano_changed", () => void this.applyLock()));
+		this.listeners.push(
+			this.viewer.addListener("pano_changed", () => {
+				const id = this.panoId;
+				if (id && id !== this.trail.here) {
+					if (this.trail.here) this.trail.behind.push(this.trail.here);
+					this.trail.here = id;
+				}
+				void this.camera.lock.apply();
+			}),
+		);
 	}
 
 	private emit = (event: PanoEvent) => {
 		for (const fn of [...this.subscribers[event]]) fn();
-		if (event === "status_changed" && this.isLoaded()) this.emit("loaded");
+		if (event === "status_changed" && this.isLoaded) this.emit("loaded");
 	};
 
 	private clearViewer = () => {
@@ -208,11 +371,6 @@ class Viewer {
 		return () => {
 			this.subscribers[event].delete(fn);
 		};
-	};
-
-	private conceal = () => {
-		this.container.style.transition = "none";
-		this.container.style.opacity = "0";
 	};
 
 	private reveal = () => {
@@ -234,17 +392,21 @@ class Viewer {
 
 	/** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
 	private resize = () => {
-		if (!this.exists()) return;
+		if (!this.exists) return;
 		google.maps.event.trigger(this.viewer, "resize");
 		cancelAnimationFrame(this.resizeFrame);
 		this.resizeFrame = requestAnimationFrame(() => {
-			if (this.exists()) google.maps.event.trigger(this.viewer, "resize");
+			if (this.exists) google.maps.event.trigger(this.viewer, "resize");
 		});
 	};
 
 	/** Move immediately, overtaking pending shows and reserved camera moves. */
-	jump = (to: PanoDestination, frame?: PanoFrame): boolean => {
-		if (!this.exists()) return false;
+	jump = (to: PanoDestination | PanoCapture, frame?: Partial<LocationPOV>): boolean => {
+		if (typeof to !== "string" && "panoId" in to) {
+			frame ??= to;
+			to = to.panoId || { lat: to.lat, lng: to.lng };
+		}
+		if (!this.exists) return false;
 		this.moves.cancel();
 		this.move(to, frame);
 		this.reveal();
@@ -253,18 +415,23 @@ class Viewer {
 
 	/** Resolve and show a location, returning its resolved pano id or null for coordinates; overtaken shows are cancelled. */
 	show = async (
-		loc: Location,
+		loc: PanoCapture & Partial<Location>,
 		{ concealUntilReady = false }: { concealUntilReady?: boolean } = {},
 	): Promise<Ok<string | null> | Cancelled> => {
 		const shown = await this.moves.replace(async (move) => {
-			if (concealUntilReady) this.conceal();
+			if (concealUntilReady)
+				Object.assign(this.container.style, { transition: "none", opacity: "0" });
 			const [panoId] = await Promise.all([this.resolve(loc), this.ready()]);
 			if (move.aborted) return null;
 			const to = panoId ?? { lat: loc.lat, lng: loc.lng };
-			const already = this.isAt(to);
+			const already =
+				this.isLoaded &&
+				(typeof to === "string"
+					? this.panoId === to
+					: this.position?.lat === to.lat && this.position?.lng === to.lng);
 			if (concealUntilReady && !already) this.revealWhenReady(move, to);
 			else this.reveal();
-			this.move(to, { ...loc, zoom: zoomScale.display(loc.zoom) });
+			this.move(to, { ...loc, zoom: this.zoom.from(loc.zoom) });
 			this.viewer.setVisible(true);
 			this.viewer.focus();
 			if (already) this.emit("loaded");
@@ -279,10 +446,10 @@ class Viewer {
 	};
 
 	/** Warm a location while no newer show or movement has intervened. */
-	preload = async (loc: Location): Promise<void> => {
+	preload = async (loc: PanoCapture & Partial<Location>): Promise<void> => {
 		const stage = this.moves.bind((panoId: string | null) => {
 			if (this.container.style.opacity === "0" || !panoId) return;
-			this.move(panoId, { ...loc, zoom: zoomScale.display(loc.zoom) });
+			this.move(panoId, { ...loc, zoom: this.zoom.from(loc.zoom) });
 		});
 		const [panoId] = await Promise.all([this.resolve(loc).catch(() => null), this.ready()]);
 		stage(panoId);
@@ -290,9 +457,9 @@ class Viewer {
 
 	/** Rebuild the viewer in place, preserving its pano and camera. */
 	reload = (fallback: google.maps.LatLngLiteral) => {
-		if (!this.exists()) return;
-		const to = this.panoId() || fallback;
-		const frame = { ...this.pov(), zoom: this.zoom() };
+		if (!this.exists) return;
+		const to = this.panoId || fallback;
+		const frame = this.camera.value;
 		this.clearViewer();
 		this.build();
 		this.jump(to, frame);
@@ -300,22 +467,37 @@ class Viewer {
 		this.resize();
 	};
 
-	links = () => (this.native?.getLinks() ?? []).filter((link) => link != null);
-
 	/** Walk the linked pano closest to the camera heading or its reverse. */
 	step = (direction: "forward" | "backward"): boolean => {
-		const available = this.links();
-		if (available.length === 0) return false;
-		const heading = this.viewer.getPov().heading;
-		const target = heading + { forward: 0, backward: 180 }[direction];
-		const distance = (link: google.maps.StreetViewLink) =>
-			Math.abs(normalizeHeading((link.heading ?? 0) - target));
-		const best = available.reduce((a, b) => {
-			if (distance(b) < distance(a)) return b;
-			return a;
-		});
+		const target = this.camera.value.heading + { forward: 0, backward: 180 }[direction];
+		const best = bestBy(
+			this.links,
+			(a, b) => angularDelta(a.heading ?? 0, target) < angularDelta(b.heading ?? 0, target),
+		);
+		if (!best) return false;
 		if (best.pano) this.jump(best.pano);
 		return true;
+	};
+
+	/** Forget the panoramas visited before the next navigation. */
+	resetHistory = () => {
+		this.trail = { here: null, behind: [] };
+	};
+
+	/** Return to the previous panorama while preserving the current camera. */
+	back = (): boolean => {
+		const previous = this.trail.behind.pop();
+		if (!previous) return false;
+		this.trail.here = previous;
+		return this.jump(previous, this.camera.orientation);
+	};
+
+	/** Remember this panorama and camera fields as a return operation for the current mount. */
+	remember = (frame: Partial<LocationPOV> = this.camera.value): (() => boolean) | null => {
+		const id = this.panoId;
+		const saved = Object.freeze({ ...frame });
+		const mount = this.mounts.at(-1);
+		return id ? () => this.mounts.at(-1) === mount && this.jump(id, saved) : null;
 	};
 
 	/** Find the nearest official pano ahead of the camera, turned by the given offset. */
@@ -334,51 +516,40 @@ class Viewer {
 				radius: StreetView.jumpRadius,
 			});
 			if (!found?.panoId) return false;
-			return go(destination(found));
+			return go(isPinned(found) ? found.panoId : { lat: found.lat, lng: found.lng });
 		}).catch(() => false);
 	};
 
-	pov = (): CameraFrame => {
-		const { heading = 0, pitch = 0 } = this.native?.getPov() ?? {};
-		return { heading, pitch };
-	};
-
-	zoom = () => this.native?.getZoom() ?? ZOOM.min;
-
-	/** Read the camera with zoom converted to the stored scale. */
-	captureView = (): LocationPOV => ({ ...this.pov(), zoom: zoomScale.stored(this.zoom()) });
-
 	/** Read the current position and stored camera, or null before a position loads. */
 	capture = (): PanoCapture | null => {
-		const at = this.position();
+		const at = this.position;
 		if (!at) return null;
-		return { ...this.captureView(), ...at, panoId: this.panoId() };
+		return { ...this.camera.stored, ...at, panoId: this.panoId };
 	};
 
 	/** Freeze the live camera for offscreen rendering; throws before a pano is ready. */
 	snapshot = (): PanoView => {
-		const panoId = this.panoId();
-		const { heading, pitch } = this.pov();
-		const current = this.zoom();
-		if (!panoId || ![heading, pitch, current].every(Number.isFinite)) {
+		const panoId = this.panoId;
+		const camera = this.camera.value;
+		if (!panoId || !Object.values(camera).every(Number.isFinite)) {
 			throw new Error("Street View is not ready");
 		}
-		return { panoId, heading, pitch, zoom: current };
+		return Object.freeze({ panoId, ...camera });
 	};
 
-	canvas = () => sceneCanvas(this.container);
+	/** The rendered panorama canvas, or null before imagery renders. */
+	get canvas() {
+		return sceneCanvas(this.container);
+	}
 
 	/** Cover-crop the live imagery, returning null before real imagery renders. */
 	captureImage = (width: number, height: number): HTMLCanvasElement | null => {
-		const source = this.canvas();
+		const source = this.canvas;
 		if (!source) return null;
 		const out = drawScaled(source, width, height);
 		if (out && hasImagery(out)) return out;
 		return null;
 	};
-
-	/** Reserve a camera move that lands only while nothing newer has moved the pano. */
-	reserveLook = () => this.moves.bind(this.look, () => false);
 
 	private frameOf = async (panoId: string): Promise<CameraFrame | null> => {
 		const cached = frames.get(panoId);
@@ -389,54 +560,13 @@ class Viewer {
 		return data.cameraFrame;
 	};
 
-	/** Apply the locked camera offset to the current pano. */
-	applyLock = async () => {
-		const panoId = this.panoId();
-		if (!this.lock || !panoId) return;
-		const look = this.reserveLook();
-		const frame = await this.frameOf(panoId);
-		if (!frame || !this.lock || this.panoId() !== panoId) return;
-		look({
-			heading: normalizeHeading(frame.heading + this.lock.heading),
-			pitch: frame.pitch + this.lock.pitch,
-			zoom: this.lock.zoom,
-		});
-	};
-
-	toggleLock = async (): Promise<boolean> => {
-		if (this.lock) {
-			this.lock = null;
-			emitEvent("viewport-lock:changed");
-			return false;
-		}
-		const panoId = this.panoId();
-		if (!panoId) return false;
-		const { heading, pitch } = this.pov();
-		const frame = await this.frameOf(panoId);
-		if (!frame) return false;
-		this.lock = {
-			heading: normalizeHeading(heading - frame.heading),
-			pitch: pitch - frame.pitch,
-			zoom: this.zoom(),
-		};
-		emitEvent("viewport-lock:changed");
-		return true;
-	};
-
-	nudge = (dHeading: number, dPitch: number) => {
-		const current = this.pov();
-		this.look({
-			heading: wrapDeg(current.heading + dHeading, 0),
-			pitch: clamp(current.pitch + dPitch, PITCH),
-		});
-	};
-
-	turnTo = (target: CameraFrame) => {
-		if (!this.exists()) return;
+	private animate = (target: LocationPOV) => {
+		if (!this.exists) return;
 		this.activeTurn?.stop();
-		const from = this.pov();
+		const from = this.camera.value;
 		const dh = normalizeHeading(from.heading - target.heading);
 		const dp = from.pitch - target.pitch;
+		if (target.zoom !== from.zoom) this.viewer.setZoom(target.zoom);
 		const start = performance.now();
 		let frame = 0;
 		const turn = {
@@ -449,7 +579,7 @@ class Viewer {
 		const tick = (now: number) => {
 			const t = Math.min((now - start) / TURN_MS, 1);
 			const eased = t * (2 - t);
-			this.look({
+			this.write({
 				heading: target.heading + dh * (1 - eased),
 				pitch: target.pitch + dp * (1 - eased),
 			});
@@ -460,58 +590,13 @@ class Viewer {
 		frame = requestAnimationFrame(tick);
 	};
 
-	/** Face north, or look straight down zoomed out when already facing north. */
-	pointNorth = () => {
-		const { heading, pitch } = this.activeTurn?.target ?? this.pov();
-		if (Math.abs(normalizeHeading(heading)) < 2) {
-			this.native?.setZoom(ZOOM.min);
-			this.turnTo({ heading: 0, pitch: PITCH.min });
-		} else {
-			this.turnTo({ heading: 0, pitch });
-		}
-	};
-
-	/** Face the linked road nearest the camera heading. */
-	faceRoad = () => {
-		const headings = this.links()
-			.map((l) => l.heading)
-			.filter((h): h is number => h != null);
-		const nearest = nearestHeading(headings, this.pov().heading);
-		if (nearest != null) this.turnTo({ heading: nearest, pitch: 0 });
-	};
-
-	turnAround = () => {
-		const { heading, pitch } = this.pov();
-		this.turnTo({ heading: reverseHeading(heading), pitch });
-	};
-
-	/** Face the next linked road clockwise from the camera. */
-	turnToNextLink = () => {
-		const available = this.links();
-		if (this.activeTurn || available.length === 0) return;
-		const heading = this.pov().heading;
-		const next = available.reduce((best, cur) => {
-			const bestDelta = wrapDeg((best.heading ?? 0) - heading, 0);
-			const curDelta = wrapDeg((cur.heading ?? 0) - heading, 0);
-			if (bestDelta <= 0.01) return cur;
-			if (curDelta <= 0.01) return best;
-			if (curDelta < bestDelta) return cur;
-			return best;
-		});
-		this.turnTo({ heading: next.heading ?? 0, pitch: 0 });
-	};
-
-	zoomIn = () => this.native?.setZoom(zoomScale.in(this.zoom()));
-
-	zoomOut = () => this.native?.setZoom(zoomScale.out(this.zoom()));
-
-	resetZoom = () => this.native?.setZoom(ZOOM.min);
-
+	/** Change the viewer controls and display options. */
 	configure = (options: google.maps.StreetViewPanoramaOptions) => {
 		Object.assign(this.options, options);
 		this.native?.setOptions(options);
 	};
 
+	/** Hide the viewer while retaining its panorama and camera. */
 	hide = () => this.native?.setVisible(false);
 
 	private attachToTopMount = () => {
@@ -538,6 +623,7 @@ class Viewer {
 		};
 	};
 
+	/** Draw a center guide until the returned cleanup is called. */
 	showCrosshair = (): (() => void) => {
 		const overlay = document.createElement("canvas");
 		Object.assign(overlay.style, {
@@ -557,25 +643,20 @@ class Viewer {
 			const cy = Math.floor(height / 2);
 			const aspect = width / height;
 
-			ctx.strokeStyle = "#000";
-			ctx.lineWidth = 1;
-			ctx.setLineDash([5, 5]);
-			ctx.beginPath();
-			ctx.moveTo(0, 0);
-			ctx.lineTo(width, height);
-			ctx.moveTo(width, 0);
-			ctx.lineTo(0, height);
-			ctx.stroke();
-
-			ctx.strokeStyle = "#f33";
-			ctx.lineWidth = 3;
-			ctx.setLineDash([]);
-			ctx.beginPath();
-			ctx.moveTo(cx - 5 * aspect, cy - 5);
-			ctx.lineTo(cx + 5 * aspect, cy + 5);
-			ctx.moveTo(cx + 5 * aspect, cy - 5);
-			ctx.lineTo(cx - 5 * aspect, cy + 5);
-			ctx.stroke();
+			for (const [color, weight, dash, x1, y1, x2, y2] of [
+				["#000", 1, [5, 5], 0, 0, width, height],
+				["#f33", 3, [], cx - 5 * aspect, cy - 5, cx + 5 * aspect, cy + 5],
+			] as const) {
+				ctx.strokeStyle = color;
+				ctx.lineWidth = weight;
+				ctx.setLineDash([...dash]);
+				ctx.beginPath();
+				ctx.moveTo(x1, y1);
+				ctx.lineTo(x2, y2);
+				ctx.moveTo(x2, y1);
+				ctx.lineTo(x1, y2);
+				ctx.stroke();
+			}
 		};
 		const observer = new ResizeObserver(draw);
 		const attach = () => {
@@ -595,6 +676,7 @@ class Viewer {
 		};
 	};
 
+	/** Show a message over this viewer for the given duration in milliseconds. */
 	toast = (message: string, durationMs: number) => {
 		showToast(message, durationMs, this.root() ?? this.container);
 	};
@@ -612,10 +694,5 @@ class Viewer {
 	};
 }
 
-/** Create an independent pano viewer. */
-export function createPano(): PanoViewer {
-	return new Viewer();
-}
-
 /** The app's default pano viewer. @api @unstable */
-export const Pano = createPano();
+export const Pano: PanoViewer = new Viewer();

@@ -26,7 +26,7 @@ vi.mock("@/lib/util/hotkeys", () => ({ useBinding: (id: string) => id }));
 vi.mock("@/lib/hooks/usePano", () => ({
 	usePano: () => ({
 		capture: () => ({ lat: 1, lng: 2, heading: 0, pitch: 0, zoom: 1, panoId: "P" }),
-		toggleLock: async () => false,
+		camera: { lock: { toggle: async () => false } },
 	}),
 }));
 vi.mock("@/components/editor/location/PanoViewerContext", async () => {

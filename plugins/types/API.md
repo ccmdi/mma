@@ -49,6 +49,7 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 - [Jobs](#jobs)
 - [Layer](#layer)
 - [Map host](#map-host)
+- [Movement](#movement)
 - [Pano](#pano)
 - [Providers](#providers)
 - [Review](#review)
@@ -62,7 +63,8 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 - [Street view](#street-view)
 - [Tauri](#tauri)
 - [Test api](#test-api)
-- [Util](#util)
+- [Types / Util](#types--util)
+- [Util / Util](#util--util)
 - [Validation categories](#validation-categories)
 
 ## Account
@@ -6935,6 +6937,53 @@ MapHost.wait(): Promise<MapHost>
 
 Wait for the main editor map to be ready.
 
+## Movement
+
+### Movement
+
+`unstable` · unreleased
+
+Movement permissions shared by panorama controls and input handlers.
+
+#### Movement.get
+
+`unstable` · unreleased
+
+```ts
+Movement.get(mode: MovementMode | "noMove"):
+  | Readonly<{
+      move: true;
+      look: true;
+      zoom: true;
+    }>
+  | Readonly<{
+      move: false;
+      look: true;
+      zoom: true;
+    }>
+  | Readonly<{
+      move: false;
+      look: false;
+      zoom: false;
+    }>
+```
+
+Read the permissions for a saved movement mode.
+
+#### Movement.options
+
+`unstable` · unreleased
+
+```ts
+Movement.options(mode: MovementMode | "noMove"): {
+  linksControl: boolean;
+  clickToGo: boolean;
+  scrollwheel: boolean;
+}
+```
+
+The native navigation options for a saved movement mode.
+
 ## Pano
 
 ### Pano
@@ -6943,23 +6992,51 @@ Wait for the main editor map to be ready.
 
 The app's default pano viewer.
 
-#### Pano.applyLock
+#### Pano.back
 
-`unstable` · since v0.13.0
+`unstable` · unreleased
 
 ```ts
-Pano.applyLock(): Promise<void>
+Pano.back(): boolean
 ```
 
-Apply the locked camera offset to the current pano.
+Return to the previous panorama while preserving the current camera.
+
+#### Pano.camera
+
+`unstable` · unreleased
+
+```ts
+Pano.camera: Readonly<{
+  readonly value: Readonly<LocationPOV>;
+  readonly orientation: Readonly<CameraFrame>;
+  readonly stored: Readonly<LocationPOV>;
+  look: (update: Update<LocationPOV>) => boolean;
+  turn: (update: Update<LocationPOV>) => boolean;
+  reserve: () => (frame: Partial<LocationPOV>) => boolean;
+  north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  reverse: ({ heading }: Readonly<LocationPOV>) => { heading: number };
+  next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  lock: Readonly<{
+    readonly value: Readonly<LocationPOV> | null;
+    toggle: () => Promise<boolean>;
+    apply: () => Promise<void>;
+  }>;
+}>
+```
+
+Camera values, composable directions and instant or animated movement.
 
 #### Pano.canvas
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.canvas(): HTMLCanvasElement | null
+Pano.canvas: HTMLCanvasElement | null
 ```
+
+The rendered panorama canvas, or null before imagery renders.
 
 #### Pano.capture
 
@@ -6981,16 +7058,6 @@ Pano.captureImage(width: number, height: number): HTMLCanvasElement | null
 
 Cover-crop the live imagery, returning null before real imagery renders.
 
-#### Pano.captureView
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.captureView(): LocationPOV
-```
-
-Read the camera with zoom converted to the stored scale.
-
 #### Pano.configure
 
 `unstable` · since v0.12.0
@@ -6998,6 +7065,18 @@ Read the camera with zoom converted to the stored scale.
 ```ts
 Pano.configure(options: google.maps.StreetViewPanoramaOptions): void
 ```
+
+Change the viewer controls and display options.
+
+#### Pano.create
+
+`unstable` · unreleased
+
+```ts
+Pano.create(): PanoViewer
+```
+
+Create an independent panorama viewer.
 
 #### Pano.dispose
 
@@ -7014,18 +7093,10 @@ Release the viewer and every listener, making this instance unusable.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.exists(): boolean
+Pano.exists: boolean
 ```
 
-#### Pano.faceRoad
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.faceRoad(): void
-```
-
-Face the linked road nearest the camera heading.
+Whether the viewer is initialized and has not been disposed.
 
 #### Pano.hide
 
@@ -7035,20 +7106,27 @@ Face the linked road nearest the camera heading.
 Pano.hide(): void | undefined
 ```
 
+Hide the viewer while retaining its panorama and camera.
+
 #### Pano.isLoaded
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.isLoaded(): boolean
+Pano.isLoaded: boolean
 ```
+
+Whether the current panorama has loaded successfully.
 
 #### Pano.jump
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.jump(to: PanoDestination, frame?: PanoFrame): boolean
+Pano.jump(
+  to: PanoDestination | PanoCapture,
+  frame?: Partial<LocationPOV>,
+): boolean
 ```
 
 Move immediately, overtaking pending shows and reserved camera moves.
@@ -7068,24 +7146,14 @@ Find the nearest official pano ahead of the camera, turned by the given offset.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.links(): google.maps.StreetViewLink[]
+Pano.links: readonly Readonly<{
+  description: string | null;
+  heading: number | null;
+  pano: string | null;
+}>[]
 ```
 
-#### Pano.lockedView
-
-`unstable` · since v0.13.0
-
-```ts
-Pano.lockedView():
-  | (CameraFrame & {
-      zoom?: number;
-    } & {
-      zoom: number;
-    })
-  | null
-```
-
-The camera offset held relative to each pano, or null while unlocked.
+The roads connected to the current panorama.
 
 #### Pano.mount
 
@@ -7096,14 +7164,6 @@ Pano.mount(target: HTMLElement): () => void
 ```
 
 Borrow the viewer container until released; the newest mount wins.
-
-#### Pano.nudge
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.nudge(dHeading: number, dPitch: number): void
-```
 
 #### Pano.on
 
@@ -7120,41 +7180,27 @@ Listen across viewer rebuilds; loaded also fires when showing a pano already on 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.panoId(): string | null
+Pano.panoId: string | null
 ```
 
-#### Pano.pointNorth
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.pointNorth(): void
-```
-
-Face north, or look straight down zoomed out when already facing north.
+The current panorama id, or null before one loads.
 
 #### Pano.position
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.position(): google.maps.LatLngLiteral | null
+Pano.position: Readonly<google.maps.LatLngLiteral> | null
 ```
 
-#### Pano.pov
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.pov(): CameraFrame
-```
+The current coordinates, or null before a position loads.
 
 #### Pano.preload
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.preload(loc: Location): Promise<void>
+Pano.preload(loc: PanoCapture & Partial<Location>): Promise<void>
 ```
 
 Warm a location while no newer show or movement has intervened.
@@ -7179,23 +7225,25 @@ Pano.reload(fallback: google.maps.LatLngLiteral): void
 
 Rebuild the viewer in place, preserving its pano and camera.
 
-#### Pano.reserveLook
+#### Pano.remember
 
-`unstable` · since v0.12.0
-
-```ts
-Pano.reserveLook(): (frame: PanoFrame) => boolean
-```
-
-Reserve a camera move that lands only while nothing newer has moved the pano.
-
-#### Pano.resetZoom
-
-`unstable` · since v0.12.0
+`unstable` · unreleased
 
 ```ts
-Pano.resetZoom(): void | undefined
+Pano.remember(frame?: Partial<LocationPOV>): (() => boolean) | null
 ```
+
+Remember this panorama and camera fields as a return operation for the current mount.
+
+#### Pano.resetHistory
+
+`unstable` · unreleased
+
+```ts
+Pano.resetHistory(): void
+```
+
+Forget the panoramas visited before the next navigation.
 
 #### Pano.show
 
@@ -7203,7 +7251,7 @@ Pano.resetZoom(): void | undefined
 
 ```ts
 Pano.show(
-  loc: Location,
+  loc: PanoCapture & Partial<Location>,
   props?: {
     concealUntilReady?: boolean;
   },
@@ -7219,6 +7267,8 @@ Resolve and show a location, returning its resolved pano id or null for coordina
 ```ts
 Pano.showCrosshair(): () => void
 ```
+
+Draw a center guide until the returned cleanup is called.
 
 #### Pano.snapshot
 
@@ -7248,77 +7298,29 @@ Walk the linked pano closest to the camera heading or its reverse.
 Pano.toast(message: string, durationMs: number): void
 ```
 
-#### Pano.toggleLock
-
-`unstable` · since v0.13.0
-
-```ts
-Pano.toggleLock(): Promise<boolean>
-```
-
-#### Pano.turnAround
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.turnAround(): void
-```
-
-#### Pano.turnTo
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.turnTo(target: CameraFrame): void
-```
-
-#### Pano.turnToNextLink
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.turnToNextLink(): void
-```
-
-Face the next linked road clockwise from the camera.
+Show a message over this viewer for the given duration in milliseconds.
 
 #### Pano.zoom
 
 `unstable` · since v0.12.0
 
 ```ts
-Pano.zoom(): number
+Pano.zoom: Readonly<{
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly isMin: boolean;
+  readonly isMax: boolean;
+  readonly stored: number;
+  from: (stored: number) => number;
+  set: (update: Update<number>) => void | undefined;
+  in: () => void | undefined;
+  out: () => void | undefined;
+  reset: () => void | undefined;
+}>
 ```
 
-#### Pano.zoomIn
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.zoomIn(): void | undefined
-```
-
-#### Pano.zoomOut
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.zoomOut(): void | undefined
-```
-
-#### Pano.zoomScale
-
-`unstable` · since v0.13.0
-
-```ts
-Pano.zoomScale: {
-  range: { min: -3; max: 4 };
-  display: (stored: number) => number;
-  stored: (display: number) => number;
-  in: (z: number) => number;
-  out: (z: number) => number;
-}
-```
+The camera's live zoom, viewport limits and stored representation.
 
 ## Providers
 
@@ -9214,7 +9216,7 @@ whether it must be pinned because it is not the default coverage there.
 `unstable` · since v0.13.0
 
 ```ts
-StreetView.mapsUrl(view: MapsPanoView): URL
+StreetView.mapsUrl(view: RequireNonNull<PanoCapture>): URL
 ```
 
 A google.com/maps Street View link aimed at `view`. Official panos embed a thumbnail
@@ -9486,7 +9488,25 @@ _test.syncSelections(): Promise<{
 
 Force a full selection re-resolve and return the selected IDs.
 
-## Util
+## Types / Util
+
+### Update
+
+`unstable` · unreleased
+
+Partial replacements and transformations applied to values.
+
+#### Update.apply
+
+`unstable` · unreleased
+
+```ts
+Update.apply<T>(current: T, update: Update<T>): T
+```
+
+Merge an object update or replace a scalar with its updated value.
+
+## Util / Util
 
 ### bestBy
 

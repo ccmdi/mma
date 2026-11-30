@@ -201,6 +201,7 @@ import {
 import { Location } from "@/store/location";
 import { MapHost } from "@/lib/map/mapHost";
 import { Maps } from "@/store/maps";
+import { Movement } from "@/lib/sv/movement";
 import { Mutation } from "@/store/mutation";
 import { Pano } from "@/lib/sv/pano";
 import { mapStorage, pluginSetting, storage } from "@/plugins/pluginStorage";
@@ -327,6 +328,7 @@ import {
 	scoreTupleToBounds,
 	setPinned,
 } from "@/types/index";
+import { Update } from "@/types/util";
 import { ui } from "@/components/primitives/ui";
 import { useJob } from "@/lib/hooks/useJob";
 import {
@@ -811,6 +813,10 @@ type MapsApi = {
 	/** Create, list, open, close, and organize maps. */
 	Maps: typeof Maps;
 };
+type MovementApi = {
+	/** Movement permissions shared by panorama controls and input handlers. @unstable */
+	Movement: typeof Movement;
+};
 type MutationApi = {
 	/** Run mutations and wait for their state and display updates. */
 	Mutation: typeof Mutation;
@@ -1122,6 +1128,10 @@ type TypesApi = {
 	/** The location pinned to the pano it carries, or unpinned to float on default coverage. */
 	setPinned: typeof setPinned;
 };
+type Types_UtilApi = {
+	/** Partial replacements and transformations applied to values. @unstable */
+	Update: typeof Update;
+};
 type UiApi = {
 	/** Shared UI primitives for plugin sidebars and dialogs. */
 	ui: typeof ui;
@@ -1130,7 +1140,7 @@ type UseJobApi = {
 	/** User-triggered async work that reports progress and can be cancelled. Unmounting cancels. */
 	useJob: typeof useJob;
 };
-type UtilApi = {
+type Util_UtilApi = {
 	/** The item `isBetter` prefers over every other, or null when there are none. @unstable */
 	bestBy: typeof bestBy;
 	/** Split `arr` into sub-arrays of at most `n` elements. @unstable */
@@ -1196,6 +1206,7 @@ export interface MMA
 		LocationApi,
 		MapHostApi,
 		MapsApi,
+		MovementApi,
 		MutationApi,
 		PanoApi,
 		PluginStorageApi,
@@ -1222,9 +1233,10 @@ export interface MMA
 		TestApiApi,
 		ToastApi,
 		TypesApi,
+		Types_UtilApi,
 		UiApi,
 		UseJobApi,
-		UtilApi,
+		Util_UtilApi,
 		ValidationCategoriesApi {}
 
 export type { MMA as MMAApi };
@@ -1422,6 +1434,7 @@ const mma: MMA = {
 	Location,
 	MapHost,
 	Maps,
+	Movement,
 	Mutation,
 	Pano,
 	mapStorage,
@@ -1538,6 +1551,7 @@ const mma: MMA = {
 	locId,
 	scoreTupleToBounds,
 	setPinned,
+	Update,
 	ui,
 	useJob,
 	bestBy,

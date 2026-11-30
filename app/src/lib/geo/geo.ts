@@ -1,3 +1,4 @@
+import { bestBy } from "@/lib/util/util";
 import type { Bounds, LatLng } from "@/types";
 
 /** Shift `deg` by whole turns into `[min, min + 360)`. The one circular primitive: every
@@ -23,11 +24,7 @@ export function angularDelta(a: number, b: number): number {
 
 /** The heading among `headings` closest to `target`, the first on a tie, or null if empty. */
 export function nearestHeading(headings: readonly number[], target: number): number | null {
-	let best: number | null = null;
-	for (const h of headings) {
-		if (best === null || angularDelta(h, target) < angularDelta(best, target)) best = h;
-	}
-	return best;
+	return bestBy(headings, (a, b) => angularDelta(a, target) < angularDelta(b, target));
 }
 
 /** The opposite bearing, in [-180, 180). */

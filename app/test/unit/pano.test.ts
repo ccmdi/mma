@@ -281,8 +281,8 @@ describe("jumping", () => {
 	it("sets the camera it was given along with the pano", async () => {
 		const { pano } = await freshPano();
 		pano.jump("A", { heading: 90, pitch: -10, zoom: 2 });
-		expect(pano.pov()).toEqual({ heading: 90, pitch: -10 });
-		expect(pano.zoom()).toBe(2);
+		expect(pano.camera.orientation).toEqual({ heading: 90, pitch: -10 });
+		expect(pano.zoom.value).toBe(2);
 	});
 });
 
@@ -314,10 +314,10 @@ describe("preloading", () => {
 			.mockResolvedValueOnce(resolved("CURRENT"))
 			.mockResolvedValueOnce(resolved("NEXT"));
 		await pano.show(loc("CURRENT"));
-		pano.zoomIn();
+		pano.zoom.in();
 		await pano.preload({ ...loc("NEXT"), zoom: 2 });
 		expect(live().getPano()).toBe("NEXT");
-		expect(pano.zoom()).toBe(2);
+		expect(pano.zoom.value).toBe(2);
 	});
 });
 
@@ -325,10 +325,10 @@ describe("the camera", () => {
 	it("drops a reserved camera move once the pano has moved since", async () => {
 		const { pano } = await freshPano();
 		pano.jump("A");
-		const look = pano.reserveLook();
+		const look = pano.camera.reserve();
 		pano.jump("B");
 		expect(look({ heading: 45, pitch: 0 })).toBe(false);
-		expect(pano.pov()).toEqual({ heading: 0, pitch: 0 });
+		expect(pano.camera.orientation).toEqual({ heading: 0, pitch: 0 });
 	});
 
 	it("copies the camera instead of handing out the live POV object", async () => {
@@ -359,15 +359,15 @@ describe("pointing north", () => {
 
 	it("faces north and keeps the pitch when off north", async () => {
 		const pano = await settledPano({ heading: 90, pitch: 25 });
-		pano.pointNorth();
+		pano.camera.turn(pano.camera.north);
 		expect(live().povState).toEqual({ heading: 0, pitch: 25 });
-		expect(live().setZoom).not.toHaveBeenCalledWith(pano.zoomScale.range.min);
+		expect(live().setZoom).not.toHaveBeenCalledWith(pano.zoom.min);
 	});
 
 	it("looks straight down zoomed out within two degrees of north at any pitch", async () => {
 		const pano = await settledPano({ heading: 1.5, pitch: 30 });
-		pano.pointNorth();
-		expect(live().zoomValue).toBe(pano.zoomScale.range.min);
+		pano.camera.turn(pano.camera.north);
+		expect(live().zoomValue).toBe(pano.zoom.min);
 		expect(live().povState).toEqual({ heading: 0, pitch: -89 });
 	});
 });
@@ -394,7 +394,7 @@ describe("capturing the live frame", () => {
 		foreign.height = 32;
 		surface.appendChild(foreign);
 		const scene = addSceneCanvas(surface);
-		expect(pano.canvas()).toBe(scene);
+		expect(pano.canvas).toBe(scene);
 	});
 
 	it("leaves no dead viewer behind on reload, so the next capture cannot read its canvas", async () => {
@@ -403,7 +403,7 @@ describe("capturing the live frame", () => {
 		addSceneCanvas(surface);
 		pano.reload({ lat: 1, lng: 2 });
 		expect(surface.childElementCount).toBe(0);
-		expect(pano.canvas()).toBeNull();
+		expect(pano.canvas).toBeNull();
 	});
 
 	it("refuses a blank readback rather than handing back a black frame", async () => {
@@ -464,20 +464,20 @@ describe("mounting", () => {
 describe("independent viewers", () => {
 	it("moves only the viewer it was asked to move", async () => {
 		vi.resetModules();
-		const { createPano } = await import("@/lib/sv/pano");
-		const editor = await createPano().ready();
-		const game = await createPano().ready();
+		const { Pano } = await import("@/lib/sv/pano");
+		const editor = await Pano.create().ready();
+		const game = await Pano.create().ready();
 		editor.jump("EDITOR");
 		game.jump("GAME");
-		expect(editor.panoId()).toBe("EDITOR");
-		expect(game.panoId()).toBe("GAME");
+		expect(editor.panoId).toBe("EDITOR");
+		expect(game.panoId).toBe("GAME");
 		expect(sv.instances).toHaveLength(3);
 	});
 
 	it("leaves its container and listeners behind when disposed", async () => {
 		vi.resetModules();
-		const { createPano } = await import("@/lib/sv/pano");
-		const viewer = await createPano().ready();
+		const { Pano } = await import("@/lib/sv/pano");
+		const viewer = await Pano.create().ready();
 		const host = document.createElement("div");
 		const heard = vi.fn();
 		viewer.mount(host);
@@ -487,7 +487,7 @@ describe("independent viewers", () => {
 		viewer.dispose();
 		created.emit("pov_changed");
 		expect(host.childElementCount).toBe(0);
-		expect(viewer.exists()).toBe(false);
+		expect(viewer.exists).toBe(false);
 		expect(heard).not.toHaveBeenCalled();
 	});
 });
@@ -503,8 +503,8 @@ describe("GPU contexts", () => {
 
 	it("releases its WebGL context when disposed", async () => {
 		vi.resetModules();
-		const { createPano } = await import("@/lib/sv/pano");
-		const viewer = await createPano().ready();
+		const { Pano } = await import("@/lib/sv/pano");
+		const viewer = await Pano.create().ready();
 		viewer.jump("A");
 		gpu.releaseWebglContexts.mockClear();
 		viewer.dispose();
@@ -591,10 +591,10 @@ describe("viewer readiness", () => {
 		vi.resetModules();
 		const { Pano: pano } = await import("@/lib/sv/pano");
 		pano.configure({ clickToGo: false });
-		expect(pano.exists()).toBe(false);
+		expect(pano.exists).toBe(false);
 		loading.resolve();
 		await pano.ready();
-		expect(pano.exists()).toBe(true);
+		expect(pano.exists).toBe(true);
 		expect(sv.instances).toHaveLength(1);
 		expect(live().setPano).not.toHaveBeenCalled();
 		expect(sv.options[0].clickToGo).toBe(false);
@@ -622,9 +622,9 @@ describe("navigation and locking", () => {
 			{ pano: "SOUTH", heading: 180, description: "" },
 		];
 		expect(pano.step("forward")).toBe(true);
-		expect(pano.panoId()).toBe("NORTH");
+		expect(pano.panoId).toBe("NORTH");
 		expect(pano.step("backward")).toBe(true);
-		expect(pano.panoId()).toBe("SOUTH");
+		expect(pano.panoId).toBe("SOUTH");
 	});
 
 	it.each([LocationFlag.None, LocationFlag.LoadAsPanoId])(
@@ -651,19 +651,124 @@ describe("navigation and locking", () => {
 		pano.jump("NEWER");
 		found.resolve(loc("A"));
 		await expect(ahead).resolves.toBe(false);
-		expect(pano.panoId()).toBe("NEWER");
+		expect(pano.panoId).toBe("NEWER");
 	});
 
 	it("applies the lock on native pano changes without an editor session", async () => {
 		const { pano } = await freshPano();
 		lookup.metadata.mockResolvedValueOnce([{ cameraFrame: { heading: 10, pitch: 2 } }]);
 		pano.jump("LOCK_A", { heading: 40, pitch: 5, zoom: 2 });
-		expect(await pano.toggleLock()).toBe(true);
+		expect(await pano.camera.lock.toggle()).toBe(true);
 		lookup.metadata.mockResolvedValueOnce([{ cameraFrame: { heading: 100, pitch: -1 } }]);
 		live().pano = "LOCK_B";
 		live().emit("pano_changed");
-		await vi.waitFor(() => expect(pano.pov()).toEqual({ heading: 130, pitch: 2 }));
-		expect(pano.zoom()).toBe(2);
-		expect(await pano.toggleLock()).toBe(false);
+		await vi.waitFor(() => expect(pano.camera.orientation).toEqual({ heading: 130, pitch: 2 }));
+		expect(pano.zoom.value).toBe(2);
+		expect(await pano.camera.lock.toggle()).toBe(false);
 	});
+});
+
+describe("panorama history and remembered views", () => {
+	it("walks backwards without recording the return as a new visit", async () => {
+		const { pano } = await freshPano();
+		for (const id of ["A", "B", "C"]) {
+			pano.jump(id);
+			live().emit("pano_changed");
+		}
+		pano.camera.look({ heading: 123, pitch: -10, zoom: 2 });
+		expect(pano.back()).toBe(true);
+		live().emit("pano_changed");
+		expect(pano.panoId).toBe("B");
+		expect(pano.camera.value).toEqual({ heading: 123, pitch: -10, zoom: 2 });
+		expect(pano.back()).toBe(true);
+		live().emit("pano_changed");
+		expect(pano.panoId).toBe("A");
+		expect(pano.back()).toBe(false);
+	});
+	it("starts a fresh history without including the outgoing panorama", async () => {
+		const { pano } = await freshPano();
+		pano.jump("A");
+		live().emit("pano_changed");
+		pano.jump("B");
+		live().emit("pano_changed");
+		pano.resetHistory();
+		pano.jump("X");
+		live().emit("pano_changed");
+		expect(pano.back()).toBe(false);
+	});
+	it("remembers selected camera fields without restoring omitted zoom", async () => {
+		const { pano } = await freshPano();
+		expect(pano.remember()).toBeNull();
+		pano.jump("A", { heading: 90, pitch: 5, zoom: 2 });
+		const restore = pano.remember(pano.camera.orientation)!;
+		pano.jump("B", { heading: 180, pitch: 0, zoom: 3 });
+		expect(restore()).toBe(true);
+		expect(pano.panoId).toBe("A");
+		expect(pano.camera.value).toEqual({ heading: 90, pitch: 5, zoom: 3 });
+	});
+	it("uses functions for relative looks and keeps camera and zoom handles frozen", async () => {
+		const { pano } = await freshPano();
+		pano.camera.look({ heading: 350, pitch: 80 });
+		pano.camera.look(({ heading, pitch }) => ({ heading: heading + 20, pitch: pitch + 20 }));
+		expect(pano.camera.orientation).toEqual({ heading: 10, pitch: 89 });
+		for (const value of [pano.camera, pano.zoom, pano.camera.value, pano.camera.lock])
+			expect(Object.isFrozen(value)).toBe(true);
+	});
+});
+
+describe("panorama API boundaries", () => {
+	it("changes zoom without rewriting orientation", async () => {
+		const { pano } = await freshPano();
+		live().setPov.mockClear();
+		pano.zoom.set(2);
+		pano.zoom.in();
+		expect(pano.zoom.value).toBe(3);
+		expect(live().setPov).not.toHaveBeenCalled();
+	});
+	it("keeps game checkpoints from affecting another viewer mount", async () => {
+		const { pano } = await freshPano();
+		const game = document.createElement("div");
+		const release = pano.mount(game);
+		pano.jump("game");
+		const restore = pano.remember()!;
+		release();
+		pano.jump("editor");
+		expect(restore()).toBe(false);
+		expect(pano.panoId).toBe("editor");
+	});
+	it("accepts a capture directly without changing its live zoom", async () => {
+		const { pano } = await freshPano();
+		pano.jump({ lat: 1, lng: 2, panoId: "captured", heading: 30, pitch: 5, zoom: 0 });
+		expect(pano.panoId).toBe("captured");
+		expect(pano.camera.value).toEqual({ heading: 30, pitch: 5, zoom: 0 });
+	});
+	it("allows an orientation-only return to a round while retaining zoom", async () => {
+		const { pano } = await freshPano();
+		pano.zoom.set(2);
+		pano.jump(
+			{ lat: 1, lng: 2, panoId: "spawn", heading: 90, pitch: 5, zoom: 0 },
+			{ heading: 90, pitch: 5 },
+		);
+		expect(pano.camera.value).toEqual({ heading: 90, pitch: 5, zoom: 2 });
+	});
+});
+
+it("keeps next-link input inert during an active turn", async () => {
+	const callbacks: FrameRequestCallback[] = [];
+	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+		callbacks.push(callback);
+		return callbacks.length;
+	});
+	const cancel = vi.fn();
+	vi.stubGlobal("cancelAnimationFrame", cancel);
+	const { pano } = await freshPano();
+	cancel.mockClear();
+	live().linkState = [{ heading: 90, pano: "next", description: null }];
+	pano.camera.turn({ heading: 180 });
+	const frames = callbacks.length;
+	pano.camera.turn(pano.camera.next);
+	expect(callbacks).toHaveLength(frames);
+	expect(cancelAnimationFrame).not.toHaveBeenCalled();
+	callbacks.at(-1)!(performance.now() + 1000);
+	expect(pano.camera.orientation.heading).toBe(180);
 });

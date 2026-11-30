@@ -4,8 +4,8 @@ import { act } from "react";
 import { mount as mountRoot } from "./fixtures/harness";
 
 const viewer = vi.hoisted(() => ({
-	exists: () => true,
-	nudge: vi.fn(),
+	exists: true,
+	camera: { look: vi.fn() },
 	step: vi.fn(() => true),
 }));
 vi.mock("@/lib/hooks/usePano", () => ({ usePano: () => viewer }));
@@ -35,7 +35,7 @@ const waitFrames = async (n: number) => {
 
 beforeEach(() => {
 	viewer.step.mockClear();
-	viewer.nudge.mockClear();
+	viewer.camera.look.mockClear();
 });
 
 describe("usePanoNavigation movement-mode gates", () => {
@@ -64,7 +64,7 @@ describe("usePanoNavigation movement-mode gates", () => {
 		const unmount = mount("no-move");
 		press("ArrowLeft");
 		await waitFrames(2);
-		expect(viewer.nudge).toHaveBeenCalled();
+		expect(viewer.camera.look).toHaveBeenCalled();
 		unmount();
 	});
 
@@ -72,7 +72,7 @@ describe("usePanoNavigation movement-mode gates", () => {
 		const unmount = mount("nmpz");
 		press("ArrowLeft");
 		await waitFrames(2);
-		expect(viewer.nudge).not.toHaveBeenCalled();
+		expect(viewer.camera.look).not.toHaveBeenCalled();
 		unmount();
 	});
 });

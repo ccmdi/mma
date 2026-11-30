@@ -12,7 +12,7 @@ vi.mock("@/lib/seen/seen", () => ({
 	Seen: { panoChanged: vi.fn(), updateGeo: vi.fn(), flush: vi.fn() },
 }));
 vi.mock("@/lib/hooks/usePano", () => {
-	const viewer = { exists: () => true, captureView: () => ({ heading: 0, pitch: 0, zoom: 0 }) };
+	const viewer = { exists: true, camera: { stored: { heading: 0, pitch: 0, zoom: 0 } } };
 	return { usePano: () => viewer };
 });
 vi.mock("@/store/editor", () => ({

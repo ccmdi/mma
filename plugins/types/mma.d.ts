@@ -3449,6 +3449,13 @@ export type Digits = {
 };
 /** @unstable */
 export type D = keyof Digits;
+/** A partial replacement or a transformation of the current value. @unstable */
+export type Update<T> = Partial<T> | ((current: Readonly<T>) => Partial<T>);
+/** Partial replacements and transformations applied to values. @api @unstable */
+declare const Update: Readonly<{
+    /** Merge an object update or replace a scalar with its updated value. @unstable */
+    apply<T>(current: T, update: Update<T>): T;
+}>;
 /** @unstable */
 export type RequireNonNull<T> = {
     [P in keyof T]-?: NonNullable<T[P]>;
@@ -3530,8 +3537,8 @@ export interface Tag {
 export type Patch<T extends {
     id: unknown;
 }> = Partial<T> & Pick<T, "id">;
-/** Street View camera orientation (POV). @unstable */
-export type LocationPOV = Pick<Location, "heading" | "pitch" | "zoom">;
+/** A panorama camera's orientation and zoom. @unstable */
+export type LocationPOV = CameraFrame & Pick<Location, "zoom">;
 /** A view on a specific panorama. @unstable */
 export type PanoView = LocationPOV & RequireNonNull<Pick<Location, "panoId">>;
 /** The camera fields a Location and the live Street View viewer share. @unstable */
@@ -4484,6 +4491,49 @@ export interface PersistedStore<T> {
     defaults: T;
 }
 
+declare const modes: Readonly<{
+    moving: Readonly<{
+        move: true;
+        look: true;
+        zoom: true;
+    }>;
+    "no-move": Readonly<{
+        move: false;
+        look: true;
+        zoom: true;
+    }>;
+    nmpz: Readonly<{
+        move: false;
+        look: false;
+        zoom: false;
+    }>;
+}>;
+/** The movement restrictions applied to a panorama. @unstable */
+export type MovementMode = keyof typeof modes;
+/** Movement permissions shared by panorama controls and input handlers. @api @unstable */
+declare const Movement: Readonly<{
+    /** Read the permissions for a saved movement mode. @unstable */
+    get: (mode: MovementMode | "noMove") => Readonly<{
+        move: true;
+        look: true;
+        zoom: true;
+    }> | Readonly<{
+        move: false;
+        look: true;
+        zoom: true;
+    }> | Readonly<{
+        move: false;
+        look: false;
+        zoom: false;
+    }>;
+    /** The native navigation options for a saved movement mode. @unstable */
+    options(mode: MovementMode | "noMove"): {
+        linksControl: boolean;
+        clickToGo: boolean;
+        scrollwheel: boolean;
+    };
+}>;
+
 /** Prompt for GeoJSON file(s) and add their polygons as selections. */
 declare function loadGeoJSON(): Promise<void>;
 
@@ -5041,8 +5091,6 @@ declare const PREVIEW_ASPECT_RATIOS: {
 };
 /** @unstable */
 export type Language = keyof typeof LANGUAGES;
-/** @unstable */
-export type MovementMode = keyof typeof MOVEMENT_MODES;
 /** @api @unstable */
 declare const MOVEMENT_CYCLE: MovementMode[];
 /** @unstable */
@@ -5978,11 +6026,7 @@ declare function usePluginState<T>(pluginId: string, key: string, initial: T | (
 /** @unstable */
 export type PanoDestination = string | google.maps.LatLngLiteral;
 /** @unstable */
-export type PanoViewer = Pick<Viewer, keyof Viewer>;
-/** @unstable */
-export type PanoFrame = CameraFrame & {
-    zoom?: number;
-};
+export type PanoViewer = Readonly<Pick<Viewer, keyof Viewer>>;
 /** @unstable */
 export type PanoEvent = "pov_changed" | "zoom_changed" | "links_changed" | "status_changed" | "pano_changed" | "loaded";
 /** An independent viewer with its own camera, requests, listeners and mounts. */
@@ -5999,99 +6043,141 @@ declare class Viewer {
     private containerObserver;
     private resizeFrame;
     private lock;
+    private trail;
     private readonly initialization;
     private readonly loading;
     constructor();
+    /** Create an independent panorama viewer. */
+    create: () => PanoViewer;
     /** Wait for the viewer to initialize. */
     ready: () => Promise<PanoViewer>;
-    exists: () => boolean;
-    isLoaded: () => boolean;
-    panoId: () => string | null;
-    position: () => google.maps.LatLngLiteral | null;
-    /** The camera offset held relative to each pano, or null while unlocked. */
-    lockedView: () => (CameraFrame & {
-        zoom?: number;
-    } & {
-        zoom: number;
-    }) | null;
-    readonly zoomScale: {
-        range: {
-            min: -3;
-            max: 4;
+    /** Whether the viewer is initialized and has not been disposed. */
+    get exists(): boolean;
+    /** Whether the current panorama has loaded successfully. */
+    get isLoaded(): boolean;
+    /** The current panorama id, or null before one loads. */
+    get panoId(): string | null;
+    /** The current coordinates, or null before a position loads. */
+    get position(): Readonly<google.maps.LatLngLiteral> | null;
+    /** The roads connected to the current panorama. */
+    get links(): readonly Readonly<{
+        description: string | null;
+        heading: number | null;
+        pano: string | null;
+    }>[];
+    /** The camera's live zoom, viewport limits and stored representation. */
+    readonly zoom: Readonly<{
+        /** The zoom reported by the viewer. */
+        readonly value: number;
+        /** The widest zoom supported by the viewer. */
+        readonly min: number;
+        /** The closest zoom supported by the viewer. */
+        readonly max: number;
+        /** Whether the camera is at its widest zoom. */
+        readonly isMin: boolean;
+        /** Whether the camera is at its closest zoom. */
+        readonly isMax: boolean;
+        /** The stored zoom, with zero representing the widest view. */
+        readonly stored: number;
+        /** Convert a stored zoom to the current viewport's zoom. */
+        from: (stored: number) => number;
+        /** Set a real zoom or transform the current zoom to the given value. */
+        set: (update: Update<number>) => void | undefined;
+        /** Move one zoom level closer. */
+        in: () => void | undefined;
+        /** Move one zoom level wider. */
+        out: () => void | undefined;
+        /** Open the widest view supported by this viewport. */
+        reset: () => void | undefined;
+    }>;
+    /** Camera values, composable directions and instant or animated movement. */
+    readonly camera: Readonly<{
+        /** The current heading, pitch and real zoom. */
+        readonly value: Readonly<LocationPOV>;
+        /** The current heading and pitch without zoom. */
+        readonly orientation: Readonly<CameraFrame>;
+        /** The current camera with its widest zoom stored as zero. */
+        readonly stored: Readonly<LocationPOV>;
+        /** Apply a partial camera or a transformation immediately. */
+        look: (update: Update<LocationPOV>) => boolean;
+        /** Animate toward a partial camera or a transformation of the current camera. */
+        turn: (update: Update<LocationPOV>) => boolean;
+        /** Reserve an instant camera change until newer navigation supersedes it. */
+        reserve: () => (frame: Partial<LocationPOV>) => boolean;
+        /** Face north, or look down at the widest zoom when already facing north. */
+        north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        /** Face the connected road nearest the current heading. */
+        road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        /** Face the opposite direction. */
+        reverse: ({ heading }: Readonly<LocationPOV>) => {
+            heading: number;
         };
-        /** Stored zero renders fully zoomed out. */
-        display: (stored: number) => number;
-        /** Fully zoomed out is stored as zero. */
-        stored: (display: number) => number;
-        in: (z: number) => number;
-        out: (z: number) => number;
-    };
+        /** Face the next connected road clockwise while the camera is still. */
+        next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        /** The camera offset held relative to each panorama. */
+        lock: Readonly<{
+            /** The held camera offset, or null while unlocked. */
+            readonly value: Readonly<LocationPOV> | null;
+            /** Hold the current camera relative to each panorama, or release it. */
+            toggle: () => Promise<boolean>;
+            /** Apply the held offset to the current panorama. */
+            apply: () => Promise<void>;
+        }>;
+    }>;
     private resolve;
     private get viewer();
     private root;
-    private look;
+    private write;
     private move;
-    private isAt;
     private build;
     private emit;
     private clearViewer;
     /** Listen across viewer rebuilds; loaded also fires when showing a pano already on screen. */
     on: (event: PanoEvent, fn: () => void) => (() => void);
-    private conceal;
     private reveal;
     private revealWhenReady;
     /** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
     private resize;
     /** Move immediately, overtaking pending shows and reserved camera moves. */
-    jump: (to: PanoDestination, frame?: PanoFrame) => boolean;
+    jump: (to: PanoDestination | PanoCapture, frame?: Partial<LocationPOV>) => boolean;
     /** Resolve and show a location, returning its resolved pano id or null for coordinates; overtaken shows are cancelled. */
-    show: (loc: Location, { concealUntilReady }?: {
+    show: (loc: PanoCapture & Partial<Location>, { concealUntilReady }?: {
         concealUntilReady?: boolean;
     }) => Promise<Ok<string | null> | Cancelled>;
     /** Warm a location while no newer show or movement has intervened. */
-    preload: (loc: Location) => Promise<void>;
+    preload: (loc: PanoCapture & Partial<Location>) => Promise<void>;
     /** Rebuild the viewer in place, preserving its pano and camera. */
     reload: (fallback: google.maps.LatLngLiteral) => void;
-    links: () => google.maps.StreetViewLink[];
     /** Walk the linked pano closest to the camera heading or its reverse. */
     step: (direction: "forward" | "backward") => boolean;
+    /** Forget the panoramas visited before the next navigation. */
+    resetHistory: () => void;
+    /** Return to the previous panorama while preserving the current camera. */
+    back: () => boolean;
+    /** Remember this panorama and camera fields as a return operation for the current mount. */
+    remember: (frame?: Partial<LocationPOV>) => (() => boolean) | null;
     /** Find the nearest official pano ahead of the camera, turned by the given offset. */
     jumpAhead: (headingOffset: number) => Promise<boolean>;
-    pov: () => CameraFrame;
-    zoom: () => number;
-    /** Read the camera with zoom converted to the stored scale. */
-    captureView: () => LocationPOV;
     /** Read the current position and stored camera, or null before a position loads. */
     capture: () => PanoCapture | null;
     /** Freeze the live camera for offscreen rendering; throws before a pano is ready. */
     snapshot: () => PanoView;
-    canvas: () => HTMLCanvasElement | null;
+    /** The rendered panorama canvas, or null before imagery renders. */
+    get canvas(): HTMLCanvasElement | null;
     /** Cover-crop the live imagery, returning null before real imagery renders. */
     captureImage: (width: number, height: number) => HTMLCanvasElement | null;
-    /** Reserve a camera move that lands only while nothing newer has moved the pano. */
-    reserveLook: () => (frame: PanoFrame) => boolean;
     private frameOf;
-    /** Apply the locked camera offset to the current pano. */
-    applyLock: () => Promise<void>;
-    toggleLock: () => Promise<boolean>;
-    nudge: (dHeading: number, dPitch: number) => void;
-    turnTo: (target: CameraFrame) => void;
-    /** Face north, or look straight down zoomed out when already facing north. */
-    pointNorth: () => void;
-    /** Face the linked road nearest the camera heading. */
-    faceRoad: () => void;
-    turnAround: () => void;
-    /** Face the next linked road clockwise from the camera. */
-    turnToNextLink: () => void;
-    zoomIn: () => void | undefined;
-    zoomOut: () => void | undefined;
-    resetZoom: () => void | undefined;
+    private animate;
+    /** Change the viewer controls and display options. */
     configure: (options: google.maps.StreetViewPanoramaOptions) => void;
+    /** Hide the viewer while retaining its panorama and camera. */
     hide: () => void | undefined;
     private attachToTopMount;
     /** Borrow the viewer container until released; the newest mount wins. */
     mount: (target: HTMLElement) => (() => void);
+    /** Draw a center guide until the returned cleanup is called. */
     showCrosshair: () => (() => void);
+    /** Show a message over this viewer for the given duration in milliseconds. */
     toast: (message: string, durationMs: number) => void;
     /** Release the viewer and every listener, making this instance unusable. */
     dispose: () => void;
@@ -6481,8 +6567,6 @@ export interface PinOpts extends BulkOpts {
 export interface PinOutcome extends BatchOutcome {
     resolved: number;
 }
-/** View a Google Maps link should open at. @unstable */
-export type MapsPanoView = PanoView & Pick<Location, "lat" | "lng">;
 /** @unstable */
 export type PanoRenderMode = "equirectangular" | "perspective" | "thumbnail" | "tile";
 /** @unstable */
@@ -6561,7 +6645,7 @@ declare const StreetView: {
     panHeading: (selector: Selector, direction: RoadDirection, opts?: BulkOpts) => Promise<BatchOutcome>;
     /** A google.com/maps Street View link aimed at `view`. Official panos embed a thumbnail
      *  (`!6s`) so the link unfurls with a preview; unofficial ones have none to point at. @unstable */
-    mapsUrl: (view: MapsPanoView) => URL;
+    mapsUrl: (view: RequireNonNull<PanoCapture>) => URL;
     /** Carry a location's tags (and its lat/lng load mode) on a Maps link, so importing it back
      *  reconstructs them. @unstable */
     appendLinkTags: (url: URL, loc: Location, tagsById: Record<number, Tag>) => void;
@@ -7639,6 +7723,10 @@ export type MapsApi = {
     /** Create, list, open, close, and organize maps. */
     Maps: typeof Maps;
 };
+export type MovementApi = {
+    /** Movement permissions shared by panorama controls and input handlers. @unstable */
+    Movement: typeof Movement;
+};
 export type MutationApi = {
     /** Run mutations and wait for their state and display updates. */
     Mutation: typeof Mutation;
@@ -7950,6 +8038,10 @@ export type TypesApi = {
     /** The location pinned to the pano it carries, or unpinned to float on default coverage. */
     setPinned: typeof setPinned;
 };
+export type Types_UtilApi = {
+    /** Partial replacements and transformations applied to values. @unstable */
+    Update: typeof Update;
+};
 export type UiApi = {
     /** Shared UI primitives for plugin sidebars and dialogs. */
     ui: typeof ui;
@@ -7958,7 +8050,7 @@ export type UseJobApi = {
     /** User-triggered async work that reports progress and can be cancelled. Unmounting cancels. */
     useJob: typeof useJob;
 };
-export type UtilApi = {
+export type Util_UtilApi = {
     /** The item `isBetter` prefers over every other, or null when there are none. @unstable */
     bestBy: typeof bestBy;
     /** Split `arr` into sub-arrays of at most `n` elements. @unstable */
@@ -8000,7 +8092,7 @@ export type ValidationCategoriesApi = {
     validationCategory: typeof validationCategory;
 };
 /** The global `MMA` object (also `window.MMA`). */
-interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommandsApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, LocationApi, MapHostApi, MapsApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, UiApi, UseJobApi, UtilApi, ValidationCategoriesApi {
+interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommandsApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
 }
 
 declare global {

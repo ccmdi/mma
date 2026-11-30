@@ -1,3 +1,4 @@
+import type { RequireNonNull } from "@/types/util";
 import type { Location, Pano, PanoAnswer } from "@/bindings.gen";
 import {
 	LocationFlag,
@@ -10,7 +11,7 @@ import {
 	createLocation,
 	isPinned,
 	type LatLng,
-	type PanoView,
+	type PanoCapture,
 	type Selector,
 	type Tag,
 } from "@/types";
@@ -64,9 +65,6 @@ export interface PinOpts extends BulkOpts {
 export interface PinOutcome extends BatchOutcome {
 	resolved: number;
 }
-
-/** View a Google Maps link should open at. */
-export type MapsPanoView = PanoView & Pick<Location, "lat" | "lng">;
 
 export type PanoRenderMode = "equirectangular" | "perspective" | "thumbnail" | "tile";
 
@@ -532,7 +530,7 @@ export const StreetView = {
 
 	/** A google.com/maps Street View link aimed at `view`. Official panos embed a thumbnail
 	 *  (`!6s`) so the link unfurls with a preview; unofficial ones have none to point at. */
-	mapsUrl: (view: MapsPanoView): URL => {
+	mapsUrl: (view: RequireNonNull<PanoCapture>): URL => {
 		const { lat, lng, heading, pitch, panoId } = view;
 		const fov = fovForZoom(view.zoom);
 

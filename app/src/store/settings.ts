@@ -1,3 +1,4 @@
+import { Movement, type MovementMode as PanoMovementMode } from "@/lib/sv/movement";
 import { bridgeAcrossWindows, emit as emitEvent, useEventValue } from "@/lib/events";
 import { getLocal, setLocal, reloadLocal, persisted } from "@/lib/hooks/useLocalStorage";
 import { msg } from "@/lib/i18n";
@@ -24,7 +25,7 @@ export const MOVEMENT_MODES = {
 	moving: msg("Moving"),
 	"no-move": msg("No Move"),
 	nmpz: "NMPZ",
-} as const;
+} as const satisfies Record<MovementMode, string>;
 /** @api @unstable */
 export const SEEN_RESOLUTIONS = {
 	low: msg("Low (160x90)"),
@@ -121,7 +122,7 @@ export const PREVIEW_ASPECT_RATIOS = {
 } as const;
 
 export type Language = keyof typeof LANGUAGES;
-export type MovementMode = keyof typeof MOVEMENT_MODES;
+export type MovementMode = PanoMovementMode;
 /** @api @unstable */
 export const MOVEMENT_CYCLE = Object.keys(MOVEMENT_MODES) as MovementMode[];
 export type ExactDateFormat = keyof typeof EXACT_DATE_FORMATS;
@@ -292,12 +293,12 @@ export function navHiddenWithUI(s: AppSettings): boolean {
 
 /** Effective StreetViewPanorama display options derived from the current settings. @api @unstable */
 export function panoDisplayOptions(s: AppSettings) {
-	const noMove = s.defaultMovementMode !== "moving";
+	const movement = Movement.options(s.defaultMovementMode);
 	return {
-		linksControl: !noMove && !navHiddenWithUI(s) && s.showLinksControl,
-		clickToGo: !noMove && s.clickToGo,
+		linksControl: movement.linksControl && !navHiddenWithUI(s) && s.showLinksControl,
+		clickToGo: movement.clickToGo && s.clickToGo,
 		showRoadLabels: s.showRoadLabels,
-		scrollwheel: s.defaultMovementMode !== "nmpz",
+		scrollwheel: movement.scrollwheel,
 	};
 }
 

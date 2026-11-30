@@ -34,7 +34,7 @@ function flushStaged(viewer: PanoViewer) {
 	staged = null;
 
 	const thumbnail = getSettings().enableSeenThumbnails ? captureThumbnail(viewer) : null;
-	void writeEntry(entry, viewer.captureView(), thumbnail);
+	void writeEntry(entry, viewer.camera.stored, thumbnail);
 }
 
 const STARTING_THUMBNAIL_WAIT_MS = 3_000;
@@ -56,9 +56,9 @@ async function startingThumbnail(
 }
 
 function onStartingView(location: PendingEntryLocation & LocationPOV, viewer: PanoViewer): boolean {
-	const { heading, pitch } = viewer.captureView();
+	const { heading, pitch } = viewer.camera.stored;
 	return (
-		viewer.panoId() === location.panoId &&
+		viewer.panoId === location.panoId &&
 		Math.abs(wrapDeg(heading - location.heading, -180)) < STARTING_VIEW_TOLERANCE_DEG &&
 		Math.abs(pitch - location.pitch) < STARTING_VIEW_TOLERANCE_DEG
 	);
@@ -209,7 +209,7 @@ export const Seen = {
 			return;
 		}
 
-		if (!viewer.exists()) return;
+		if (!viewer.exists) return;
 		viewer.jump(entry.panoId ?? { lat: entry.lat, lng: entry.lng }, {
 			heading: entry.heading,
 			pitch: entry.pitch,

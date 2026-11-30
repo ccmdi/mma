@@ -30,7 +30,7 @@ import { Seen } from "@/lib/seen/seen";
 describe("Seen.loadPano", () => {
 	it("jumps the open location by position when it has no pano id", async () => {
 		const jump = vi.fn();
-		const viewer = { exists: () => true, jump } as unknown as PanoViewer;
+		const viewer = { exists: true, jump } as unknown as PanoViewer;
 		await Seen.loadPano(
 			{
 				locationId: 7,

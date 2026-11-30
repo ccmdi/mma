@@ -1,3 +1,4 @@
+import { Movement } from "@/lib/sv/movement";
 import {
 	useEffect,
 	useEffectEvent,
@@ -76,18 +77,18 @@ export function useLocationHotkeys(deps: LocationHotkeyDeps) {
 	useHotkey(useBinding("returnToSpawn"), () => {
 		void Promise.resolve(handleReturnToSpawn());
 	});
-	useHotkey(useBinding("pointNorth"), () => pano.pointNorth());
-	useHotkey(useBinding("centerRoad"), () => pano.faceRoad());
-	useHotkey(useBinding("spin180"), () => pano.turnAround());
-	const canZoom = () => getSettings().defaultMovementMode !== "nmpz";
+	useHotkey(useBinding("pointNorth"), () => pano.camera.turn(pano.camera.north));
+	useHotkey(useBinding("centerRoad"), () => pano.camera.turn(pano.camera.road));
+	useHotkey(useBinding("spin180"), () => pano.camera.turn(pano.camera.reverse));
+	const canZoom = () => Movement.get(getSettings().defaultMovementMode).zoom;
 	useHotkey(useBinding("zoomIn"), () => {
-		if (canZoom()) pano.zoomIn();
+		if (canZoom()) pano.zoom.in();
 	});
 	useHotkey(useBinding("zoomOut"), () => {
-		if (canZoom()) pano.zoomOut();
+		if (canZoom()) pano.zoom.out();
 	});
 	useHotkey(useBinding("panoZoomReset"), () => {
-		if (canZoom()) pano.resetZoom();
+		if (canZoom()) pano.zoom.reset();
 	});
 	useHotkey(
 		useBinding("copyLink"),
@@ -141,7 +142,7 @@ export function useLocationHotkeys(deps: LocationHotkeyDeps) {
 	});
 
 	useHotkey(useBinding("downloadPanoTile"), () => {
-		const panoId = pano.panoId();
+		const panoId = pano.panoId;
 		if (panoId) void StreetView.download(panoId);
 	});
 	const stepPanoDate = (step: 1 | -1) => {
@@ -159,8 +160,8 @@ export function useLocationHotkeys(deps: LocationHotkeyDeps) {
 	useHotkey(useBinding("nextPanoDate"), () => stepPanoDate(1));
 	useHotkey(useBinding("prevPanoDate"), () => stepPanoDate(-1));
 	useHotkey(useBinding("followRoad"), () => {
-		const panoId = pano.panoId();
-		const heading = pano.pov().heading;
+		const panoId = pano.panoId;
+		const heading = pano.camera.orientation.heading;
 		if (!panoId) return;
 		const container = fullscreenContainerRef.current ?? panoContainerRef.current?.parentElement;
 		if (container) toast(t("Following road..."), 1500, container);
@@ -180,13 +181,13 @@ export function useLocationHotkeys(deps: LocationHotkeyDeps) {
 	});
 
 	useHotkey(useBinding("refreshPano"), () => {
-		if (!pano.exists() || !location) return;
+		if (!pano.exists || !location) return;
 		pano.reload({ lat: location.lat, lng: location.lng });
 		sendHideCar(!getSettings().showCar);
 	});
 
 	useHotkey(useBinding("viewportLock"), () => {
-		void pano.toggleLock();
+		void pano.camera.lock.toggle();
 	});
 
 	const quicktagSlot = (idx: number) => {

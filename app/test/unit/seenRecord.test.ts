@@ -41,8 +41,14 @@ const IMAGE = "A".repeat(200);
 
 function viewer(scene: { panoId: string; heading: number; pitch: number; imagery: boolean }) {
 	return {
-		panoId: () => scene.panoId,
-		captureView: () => ({ heading: scene.heading, pitch: scene.pitch, zoom: 1 }),
+		get panoId() {
+			return scene.panoId;
+		},
+		camera: {
+			get stored() {
+				return { heading: scene.heading, pitch: scene.pitch, zoom: 1 };
+			},
+		},
 		captureImage: () =>
 			scene.imagery ? { toDataURL: () => `data:image/jpeg;base64,${IMAGE}` } : null,
 	} as unknown as PanoViewer;
