@@ -41,6 +41,11 @@ const EVENT_NAMES: Record<keyof MapHostEvents, string> = {
 
 const LATLNG_EVENTS = new Set<keyof MapHostEvents>(["mousemove", "mousedown", "mouseup", "click"]);
 
+type OverlayDeck = Deck & {
+	metrics?: DeckMetrics;
+	device?: { gl?: WebGL2RenderingContext } | null;
+};
+
 class GoogleDeckOverlay implements DeckOverlayHandle {
 	private overlay: GoogleMapsOverlay | null = null;
 	private pending: Partial<DeckOverlayProps> = {};
@@ -58,15 +63,8 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 		this.onFinalize = onFinalize;
 		this.unregisterStats = registerDeckStats({
 			getLayerCount: () => this.props.layers?.length ?? 0,
-			getMetrics: () =>
-				(this.overlay as unknown as { _deck?: { metrics?: DeckMetrics } } | null)?._deck?.metrics ??
-				null,
-			getGl: () =>
-				(
-					this.overlay as unknown as {
-						_deck?: { device?: { gl?: WebGL2RenderingContext } };
-					} | null
-				)?._deck?.device?.gl ?? null,
+			getMetrics: () => this.deck?.metrics ?? null,
+			getGl: () => this.deck?.device?.gl ?? null,
 		});
 		// GoogleMapsOverlay needs a rAF delay before creation (deck.gl + Google Maps interop).
 		this.raf = requestAnimationFrame(() => {
@@ -77,14 +75,21 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 				pickingRadius: 2,
 				style: { zIndex: MapHost.overlayZ(tier) },
 				onLoad: () => {
-					const deck = (this.overlay as unknown as { _deck?: Deck } | null)?._deck;
-					if (deck) paceDeck(deck);
+					if (this.deck) paceDeck(this.deck);
 				},
+				// deck learns its new size a frame after the overlay restyles the canvas; without
+				// this draw that frame shows the old picture stretched to the new size.
+				onResize: () => this.deck?.redraw(),
 			});
 			this.overlay.setMap(map);
 			if (Object.keys(this.pending).length > 0) this.setProps(this.pending);
 			this.pending = {};
 		});
+	}
+
+	/** The overlay keeps its deck private. */
+	private get deck() {
+		return (this.overlay as unknown as { _deck?: OverlayDeck } | null)?._deck;
 	}
 
 	setProps(props: Partial<DeckOverlayProps>) {
@@ -115,10 +120,7 @@ class GoogleDeckOverlay implements DeckOverlayHandle {
 		this.finalized = true;
 		this.unregisterStats();
 		if (this.raf) cancelAnimationFrame(this.raf);
-		releaseDeckContext(
-			(this.overlay as unknown as { _deck?: Parameters<typeof releaseDeckContext>[0] } | null)
-				?._deck,
-		);
+		releaseDeckContext(this.deck);
 		this.overlay?.setMap(null);
 		this.overlay?.finalize();
 		this.overlay = null;
