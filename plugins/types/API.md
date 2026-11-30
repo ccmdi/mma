@@ -7011,16 +7011,6 @@ Pano.camera: {
 
 Camera values, composable directions and instant or animated movement.
 
-#### Pano.canvas
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.canvas: HTMLCanvasElement | null
-```
-
-The rendered panorama canvas, or null before imagery renders.
-
 #### Pano.capture
 
 `unstable` · since v0.12.0
@@ -7030,16 +7020,6 @@ Pano.capture(): PanoCapture | null
 ```
 
 Read the current position and stored camera, or null before a position loads.
-
-#### Pano.captureImage
-
-`unstable` · since v0.12.0
-
-```ts
-Pano.captureImage(width: number, height: number): HTMLCanvasElement | null
-```
-
-Cover-crop the live imagery, returning null before real imagery renders.
 
 #### Pano.clearTrail
 
@@ -7100,6 +7080,25 @@ Pano.hide(): void | undefined
 ```
 
 Hide the viewer while retaining its panorama and camera.
+
+#### Pano.image
+
+`unstable` · unreleased
+
+```ts
+Pano.image: {
+  readonly canvas: HTMLCanvasElement | null;
+  readonly capture: (width: number, height: number) => HTMLCanvasElement | null;
+  readonly settled: () => Promise<HTMLCanvasElement>;
+  readonly render: (
+    view: PanoView,
+    width: number,
+    height: number,
+  ) => Promise<HTMLCanvasElement>;
+}
+```
+
+Live imagery and exact-size rendering through independent panorama viewers.
 
 #### Pano.isLoaded
 
@@ -7199,10 +7198,10 @@ Warm a location while no newer show or movement has intervened.
 `unstable` · unreleased
 
 ```ts
-Pano.ready(): Promise<PanoViewer>
+Pano.ready(panoId?: string): Promise<PanoViewer>
 ```
 
-Wait for the viewer to initialize.
+Wait for initialization and, when given an id, for that panorama to load.
 
 #### Pano.reload
 

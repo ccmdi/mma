@@ -69,7 +69,7 @@ const RESOLUTIONS = { low: [160, 90], medium: [320, 180], high: [640, 360] } as 
 function captureThumbnail(viewer: PanoViewer): string | null {
 	try {
 		const [w, h] = RESOLUTIONS[getSettings().seenResolution] ?? RESOLUTIONS.medium;
-		const dataUrl = viewer.captureImage(w, h)?.toDataURL("image/jpeg", 0.6);
+		const dataUrl = viewer.image.capture(w, h)?.toDataURL("image/jpeg", 0.6);
 		const base64 = dataUrl?.split(",")[1];
 		return base64 && base64.length >= 100 ? base64 : null;
 	} catch {

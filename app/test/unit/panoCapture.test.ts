@@ -1,24 +1,33 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
-import { coverCrop, frameFingerprint } from "@/lib/sv/panoCapture";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { drawScaled, frameFingerprint } from "@/lib/util/image";
+
+afterEach(() => vi.restoreAllMocks());
 import { getSettings } from "@/store/settings";
 
 describe("pano capture", () => {
-	it("cover-crops to the target aspect, centered and within bounds", () => {
-		// Wider than 16:9 source: crop the sides.
-		expect(coverCrop(2560, 1080, 1920, 1080)).toEqual({ sx: 320, sy: 0, sw: 1920, sh: 1080 });
-		// Taller than 16:9 source: crop top and bottom.
-		expect(coverCrop(1920, 1440, 1920, 1080)).toEqual({ sx: 0, sy: 180, sw: 1920, sh: 1080 });
-		// Same aspect: no crop, whole source.
-		expect(coverCrop(960, 540, 1920, 1080)).toEqual({ sx: 0, sy: 0, sw: 960, sh: 540 });
-
-		const { sx, sy, sw, sh } = coverCrop(1234, 777, 320, 180);
-		expect(sw / sh).toBeCloseTo(320 / 180);
-		expect(sx).toBeGreaterThanOrEqual(0);
-		expect(sy).toBeGreaterThanOrEqual(0);
-		expect(sx + sw).toBeLessThanOrEqual(1234);
-		expect(sy + sh).toBeLessThanOrEqual(777);
-	});
+	it.each([
+		[2560, 1080, 1920, 1080, 320, 0, 1920, 1080],
+		[1920, 1440, 1920, 1080, 0, 180, 1920, 1080],
+		[960, 540, 1920, 1080, 0, 0, 960, 540],
+	])(
+		"cover-crops %sx%s to %sx%s with high-quality scaling",
+		(sw, sh, width, height, x, y, w, h) => {
+			const drawImage = vi.fn();
+			const ctx = { drawImage, imageSmoothingEnabled: false, imageSmoothingQuality: "low" };
+			vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+				ctx as unknown as CanvasRenderingContext2D,
+			);
+			const source = document.createElement("canvas");
+			source.width = sw;
+			source.height = sh;
+			const out = drawScaled(source, width, height);
+			expect([out?.width, out?.height]).toEqual([width, height]);
+			expect(drawImage).toHaveBeenCalledWith(source, x, y, w, h, 0, 0, width, height);
+			expect(ctx.imageSmoothingEnabled).toBe(true);
+			expect(ctx.imageSmoothingQuality).toBe("high");
+		},
+	);
 
 	it("shows the screenshot button by default", () => {
 		expect(getSettings().showScreenshotButton).toBe(true);

@@ -106,3 +106,53 @@ export function perspectiveView(
 	perspectiveCtx.putImageData(outputImageData, 0, 0);
 	return out;
 }
+
+/** Cover-crop a canvas to the exact output dimensions using high-quality scaling. */
+export function drawScaled(
+	source: HTMLCanvasElement,
+	width: number,
+	height: number,
+): HTMLCanvasElement | null {
+	const scale = Math.max(width / source.width, height / source.height);
+	const sw = width / scale;
+	const sh = height / scale;
+	const out = document.createElement("canvas");
+	out.width = width;
+	out.height = height;
+	const ctx = out.getContext("2d");
+	if (!ctx) return null;
+	ctx.imageSmoothingEnabled = true;
+	ctx.imageSmoothingQuality = "high";
+	ctx.drawImage(
+		source,
+		(source.width - sw) / 2,
+		(source.height - sh) / 2,
+		sw,
+		sh,
+		0,
+		0,
+		width,
+		height,
+	);
+	return out;
+}
+
+/** Hash of a downsampled frame, or null while it is still blank or a solid fill. */
+export function frameFingerprint(pixels: Uint8ClampedArray): number | null {
+	let hash = 2166136261;
+	let min = 255;
+	let max = 0;
+	let visible = 0;
+	for (let i = 0; i < pixels.length; i += 4) {
+		const r = pixels[i];
+		const g = pixels[i + 1];
+		const b = pixels[i + 2];
+		if (pixels[i + 3] > 0) visible++;
+		min = Math.min(min, r, g, b);
+		max = Math.max(max, r, g, b);
+		hash = Math.imul(hash ^ r, 16777619);
+		hash = Math.imul(hash ^ g, 16777619);
+		hash = Math.imul(hash ^ b, 16777619);
+	}
+	return visible > pixels.length / 8 && max - min > 4 ? hash >>> 0 : null;
+}

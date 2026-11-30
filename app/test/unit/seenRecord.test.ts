@@ -49,8 +49,10 @@ function viewer(scene: { panoId: string; heading: number; pitch: number; imagery
 				return { heading: scene.heading, pitch: scene.pitch, zoom: 1 };
 			},
 		},
-		captureImage: () =>
-			scene.imagery ? { toDataURL: () => `data:image/jpeg;base64,${IMAGE}` } : null,
+		image: {
+			capture: () =>
+				scene.imagery ? { toDataURL: () => `data:image/jpeg;base64,${IMAGE}` } : null,
+		},
 	} as unknown as PanoViewer;
 }
 

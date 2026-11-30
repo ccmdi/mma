@@ -12,10 +12,10 @@ import { clamp, range, Update, type Cancelled, type Ok } from "@/types/util";
 import { getSettings, panoDisplayOptions } from "@/store/settings";
 import { google, loadOpenSV } from "@/lib/sv/opensv";
 import { patchOpenSV, setPanoHovered } from "@/lib/sv/opensvPatch";
-import { drawScaled, hasImagery, sceneCanvas } from "@/lib/sv/panoCapture";
+import { drawScaled, frameFingerprint } from "@/lib/util/image";
 import { angularDelta, normalizeHeading, wrapDeg } from "@/lib/geo/geo";
 import { bestBy } from "@/lib/util/util";
-import { serial } from "@/lib/util/concurrent";
+import { delay, serial } from "@/lib/util/concurrent";
 import { latest } from "@/lib/util/latest";
 import { toast as showToast } from "@/lib/util/toast";
 import { releaseWebglContexts } from "@/lib/render/webglContexts";
@@ -90,12 +90,26 @@ class Viewer {
 	/** Create an independent panorama viewer. */
 	create = (): PanoViewer => new Viewer();
 
-	/** Wait for the viewer to initialize. */
-	ready = async (): Promise<PanoViewer> => {
+	/** Wait for initialization and, when given an id, for that panorama to load. */
+	ready = async (panoId?: string): Promise<PanoViewer> => {
 		const result = await this.loading;
 		if (result.status === "error") throw result.error;
 		if (result.status === "cancelled" || !this.exists)
 			throw new Error("Street View has been disposed");
+		if (panoId && !(this.isLoaded && this.panoId === panoId)) {
+			await new Promise<void>((resolve, reject) => {
+				const off = this.on("loaded", () => {
+					if (this.panoId !== panoId) return;
+					clearTimeout(timer);
+					off();
+					resolve();
+				});
+				const timer = setTimeout(() => {
+					off();
+					reject(new Error("Timed out waiting for the panorama to load"));
+				}, 15_000);
+			});
+		}
 		return this;
 	};
 
@@ -551,19 +565,111 @@ class Viewer {
 		return { panoId, ...camera };
 	};
 
-	/** The rendered panorama canvas, or null before imagery renders. */
-	get canvas() {
-		return sceneCanvas(this.container);
-	}
-
-	/** Cover-crop the live imagery, returning null before real imagery renders. */
-	captureImage = (width: number, height: number): HTMLCanvasElement | null => {
-		const source = this.canvas;
-		if (!source) return null;
-		const out = drawScaled(source, width, height);
-		if (out && hasImagery(out)) return out;
-		return null;
-	};
+	/** Live imagery and exact-size rendering through independent panorama viewers. */
+	readonly image = ((pano: Viewer) =>
+		({
+			/** The rendered panorama canvas, or null before imagery renders. */
+			get canvas(): HTMLCanvasElement | null {
+				const canvas = pano.container.querySelector<HTMLCanvasElement>(
+					"canvas.widget-scene-canvas",
+				);
+				return canvas && canvas.width > 0 && canvas.height > 0 ? canvas : null;
+			},
+			/** Cover-crop the live imagery, returning null before real imagery renders. */
+			capture: (width: number, height: number): HTMLCanvasElement | null => {
+				const source = pano.image.canvas;
+				if (!source) return null;
+				const out = drawScaled(source, width, height);
+				const pixels = out?.getContext("2d")?.getImageData(0, 0, width, height).data;
+				return pixels && frameFingerprint(pixels) !== null ? out : null;
+			},
+			/** Wait for real imagery to stop sharpening, returning the latest frame after three seconds. */
+			settled: async (): Promise<HTMLCanvasElement> => {
+				const sample = document.createElement("canvas");
+				sample.width = 64;
+				sample.height = 36;
+				const ctx = sample.getContext("2d", { willReadFrequently: true });
+				if (!ctx) throw new Error("Could not inspect the OpenSV canvas");
+				const deadline = Date.now() + 3_000;
+				let latest: HTMLCanvasElement | null = null;
+				let previous: number | null = null;
+				let unchangedSince = 0;
+				while (Date.now() < deadline) {
+					await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+					const canvas = pano.image.canvas;
+					if (canvas) {
+						ctx.drawImage(canvas, 0, 0, sample.width, sample.height);
+						const fingerprint = frameFingerprint(
+							ctx.getImageData(0, 0, sample.width, sample.height).data,
+						);
+						if (fingerprint !== null) {
+							latest = canvas;
+							const now = Date.now();
+							if (fingerprint !== previous) {
+								previous = fingerprint;
+								unchangedSince = now;
+							} else if (now - unchangedSince >= 400) return canvas;
+						}
+					}
+					await delay(100);
+				}
+				if (latest) return latest;
+				throw new Error("OpenSV did not render offscreen imagery");
+			},
+			/** Render a live camera snapshot at exact dimensions without labels or controls in an independent viewer. */
+			render: async (view: PanoView, width: number, height: number): Promise<HTMLCanvasElement> => {
+				const dpr =
+					Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+						? window.devicePixelRatio
+						: 1;
+				const container = document.createElement("div");
+				container.setAttribute("aria-hidden", "true");
+				Object.assign(container.style, {
+					position: "fixed",
+					top: "0",
+					left: "0",
+					width: "1px",
+					height: "1px",
+					pointerEvents: "none",
+					overflow: "hidden",
+					zIndex: "-1",
+				});
+				const host = document.createElement("div");
+				// Overscan keeps fractional device-pixel rounding above the requested resolution.
+				Object.assign(host.style, {
+					position: "absolute",
+					top: "0",
+					left: "0",
+					width: `${(width * 1.01) / dpr}px`,
+					height: `${(height * 1.01) / dpr}px`,
+				});
+				container.appendChild(host);
+				document.body.appendChild(container);
+				const viewer = pano.create();
+				try {
+					viewer.configure({
+						linksControl: false,
+						clickToGo: false,
+						showRoadLabels: false,
+						scrollwheel: false,
+					});
+					viewer.mount(host);
+					await viewer.ready();
+					viewer.jump(view.panoId, view);
+					viewer.configure({ visible: true });
+					await viewer.ready(view.panoId);
+					const source = await viewer.image.settled();
+					if (source.width < width || source.height < height)
+						throw new Error(`WebGL drawing buffer is only ${source.width}x${source.height}`);
+					const out = drawScaled(source, width, height);
+					if (!out) throw new Error("Could not create output canvas");
+					return out;
+				} finally {
+					viewer.dispose();
+					container.remove();
+				}
+			},
+		}) as const)(this);
 
 	private frameOf = async (panoId: string): Promise<CameraFrame | null> => {
 		const cached = frames.get(panoId);

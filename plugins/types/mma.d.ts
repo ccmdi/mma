@@ -6037,8 +6037,8 @@ declare class Viewer {
     constructor();
     /** Create an independent panorama viewer. */
     create: () => PanoViewer;
-    /** Wait for the viewer to initialize. */
-    ready: () => Promise<PanoViewer>;
+    /** Wait for initialization and, when given an id, for that panorama to load. */
+    ready: (panoId?: string) => Promise<PanoViewer>;
     /** Whether the viewer is initialized and has not been disposed. */
     get exists(): boolean;
     /** Whether the current panorama has loaded successfully. */
@@ -6148,10 +6148,17 @@ declare class Viewer {
     capture: () => PanoCapture | null;
     /** Copy the live camera for offscreen rendering; throws before a pano is ready. */
     snapshot: () => Readonly<PanoView>;
-    /** The rendered panorama canvas, or null before imagery renders. */
-    get canvas(): HTMLCanvasElement | null;
-    /** Cover-crop the live imagery, returning null before real imagery renders. */
-    captureImage: (width: number, height: number) => HTMLCanvasElement | null;
+    /** Live imagery and exact-size rendering through independent panorama viewers. */
+    readonly image: {
+        /** The rendered panorama canvas, or null before imagery renders. */
+        readonly canvas: HTMLCanvasElement | null;
+        /** Cover-crop the live imagery, returning null before real imagery renders. */
+        readonly capture: (width: number, height: number) => HTMLCanvasElement | null;
+        /** Wait for real imagery to stop sharpening, returning the latest frame after three seconds. */
+        readonly settled: () => Promise<HTMLCanvasElement>;
+        /** Render a live camera snapshot at exact dimensions without labels or controls in an independent viewer. */
+        readonly render: (view: PanoView, width: number, height: number) => Promise<HTMLCanvasElement>;
+    };
     private frameOf;
     private animate;
     /** Change the viewer controls and display options. */

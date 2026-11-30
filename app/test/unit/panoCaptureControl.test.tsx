@@ -27,9 +27,6 @@ const mocks = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock("@/lib/sv/panoCapture", () => ({
-	renderPanoView: mocks.render,
-}));
 vi.mock("@/lib/util/image", () => ({ canvasToBlob: mocks.toBlob }));
 vi.mock("@/lib/util/util", () => ({
 	copyImageToClipboard: mocks.copyImage,
@@ -47,6 +44,7 @@ vi.mock("@/lib/hooks/useHotkey", () => ({ useHotkeyRef: () => ({ current: null }
 vi.mock("@/lib/hooks/usePano", () => {
 	const viewer = {
 		snapshot: mocks.snapshot,
+		image: { render: mocks.render },
 		jumpAhead: async () => false,
 		camera: { orientation: { heading: 0, pitch: 0 } },
 		zoom: mocks.zoom,
@@ -82,9 +80,7 @@ function renderControls() {
 
 beforeEach(() => {
 	vi.useFakeTimers();
-	mocks.snapshot
-		.mockReset()
-		.mockReturnValue({ panoId: "pano-id", pov: { heading: 0, pitch: 0 }, zoom: 1 });
+	mocks.snapshot.mockReset().mockReturnValue({ panoId: "pano-id", heading: 0, pitch: 0, zoom: 1 });
 	mocks.render.mockReset();
 	mocks.toBlob.mockReset();
 	mocks.download.mockReset();
@@ -131,7 +127,7 @@ describe("PanoControls screenshot button", () => {
 		expect(button.disabled).toBe(true);
 		expect(mocks.render).toHaveBeenCalledOnce();
 		expect(mocks.render).toHaveBeenCalledWith(
-			{ panoId: "pano-id", pov: { heading: 0, pitch: 0 }, zoom: 1 },
+			{ panoId: "pano-id", heading: 0, pitch: 0, zoom: 1 },
 			1920,
 			1080,
 		);

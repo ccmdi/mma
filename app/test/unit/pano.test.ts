@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { mount } from "./fixtures/harness";
 import type SDFMarkerLayer from "@/lib/render/sdf-marker-layer/SDFMarkerLayer";
@@ -64,6 +64,7 @@ const sv = vi.hoisted(() => {
 	return {
 		FakePano,
 		instances: [] as InstanceType<typeof FakePano>[],
+		hosts: [] as HTMLElement[],
 		options: [] as google.maps.StreetViewPanoramaOptions[],
 	};
 });
@@ -84,6 +85,7 @@ vi.mock("@/lib/sv/opensv", () => ({
 				options: google.maps.StreetViewPanoramaOptions,
 			) {
 				sv.options.push(options);
+				sv.hosts.push(_container);
 				const viewer = new sv.FakePano();
 				sv.instances.push(viewer);
 				return viewer;
@@ -163,7 +165,7 @@ function addSceneCanvas(surface: HTMLElement): HTMLCanvasElement {
 }
 
 /** jsdom has no rasterizer: hand drawScaled a context whose readback we choose. */
-function stubCanvas2d(fill: number | null): () => void {
+function stubCanvas2d(fill: number | null | (() => number | null)): () => void {
 	const original = HTMLCanvasElement.prototype.getContext;
 	HTMLCanvasElement.prototype.getContext = function (type: string) {
 		if (type !== "2d") return null;
@@ -171,7 +173,8 @@ function stubCanvas2d(fill: number | null): () => void {
 			drawImage: () => {},
 			getImageData: (_x: number, _y: number, w: number, h: number) => {
 				const data = new Uint8ClampedArray(w * h * 4);
-				if (fill !== null) for (let i = 0; i < data.length; i++) data[i] = (i * 7 + fill) % 256;
+				const value = typeof fill === "function" ? fill() : fill;
+				if (value !== null) for (let i = 0; i < data.length; i++) data[i] = (i * 7 + value) % 256;
 				return { data };
 			},
 		} as unknown as CanvasRenderingContext2D;
@@ -191,6 +194,7 @@ function visit(id: string, lat: number, lng: number) {
 
 beforeEach(() => {
 	sv.instances.length = 0;
+	sv.hosts.length = 0;
 	sv.options.length = 0;
 	lookup.resolve.mockReset();
 	lookup.load.mockResolvedValue(undefined);
@@ -408,7 +412,7 @@ describe("capturing the live frame", () => {
 		foreign.height = 32;
 		surface.appendChild(foreign);
 		const scene = addSceneCanvas(surface);
-		expect(pano.canvas).toBe(scene);
+		expect(pano.image.canvas).toBe(scene);
 	});
 
 	it("leaves no dead viewer behind on reload, so the next capture cannot read its canvas", async () => {
@@ -417,7 +421,7 @@ describe("capturing the live frame", () => {
 		addSceneCanvas(surface);
 		pano.reload({ lat: 1, lng: 2 });
 		expect(surface.childElementCount).toBe(0);
-		expect(pano.canvas).toBeNull();
+		expect(pano.image.canvas).toBeNull();
 	});
 
 	it("refuses a blank readback rather than handing back a black frame", async () => {
@@ -425,7 +429,7 @@ describe("capturing the live frame", () => {
 		addSceneCanvas(surface);
 		const restore = stubCanvas2d(null);
 		try {
-			expect(pano.captureImage(320, 180)).toBeNull();
+			expect(pano.image.capture(320, 180)).toBeNull();
 		} finally {
 			restore();
 		}
@@ -436,7 +440,7 @@ describe("capturing the live frame", () => {
 		addSceneCanvas(surface);
 		const restore = stubCanvas2d(3);
 		try {
-			const out = pano.captureImage(320, 180);
+			const out = pano.image.capture(320, 180);
 			expect(out?.width).toBe(320);
 			expect(out?.height).toBe(180);
 		} finally {
@@ -915,5 +919,170 @@ describe("viewport zoom storage", () => {
 		expect(pano.zoom.isMin).toBe(true);
 		await pano.show({ ...loc("floor"), zoom: 2.5 });
 		expect(pano.zoom.value).toBe(2.5);
+	});
+});
+
+describe("panorama images", () => {
+	let fill: number | null;
+	let restoreCanvas: () => void;
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) =>
+			window.setTimeout(() => cb(performance.now()), 16),
+		);
+		vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) =>
+			window.clearTimeout(id),
+		);
+		fill = 3;
+		restoreCanvas = stubCanvas2d(() => fill);
+	});
+	afterEach(() => {
+		restoreCanvas();
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+	const view = { panoId: "PHOTO", heading: 90, pitch: -10, zoom: 0 };
+
+	it.each([1, 1.25, 2, 0, NaN])(
+		"renders exact dimensions at DPR %s without changing the on-screen viewer",
+		async (dpr) => {
+			const { pano } = await freshPano();
+			pano.jump("SCREEN", { heading: 10, pitch: 5, zoom: 2 });
+			visit("SCREEN", 1, 2);
+			const before = pano.snapshot();
+			const trail = pano.trail;
+			const screen = live();
+			const originalDpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio")!;
+			Object.defineProperty(window, "devicePixelRatio", { value: dpr, configurable: true });
+			try {
+				const rendering = pano.image.render(view, 1920, 1080);
+				await vi.advanceTimersByTimeAsync(0);
+				const offscreen = live();
+				const surface = sv.hosts.at(-1)!;
+				const host = surface.parentElement!;
+				const scale = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+				expect(parseFloat(host.style.width)).toBeCloseTo((1920 * 1.01) / scale);
+				expect(parseFloat(host.style.height)).toBeCloseTo((1080 * 1.01) / scale);
+				expect(host.parentElement?.getAttribute("aria-hidden")).toBe("true");
+				const source = addSceneCanvas(surface);
+				source.width = Math.floor(parseFloat(host.style.width) * scale);
+				source.height = Math.floor(parseFloat(host.style.height) * scale);
+				expect(source.width).toBeGreaterThanOrEqual(1920);
+				expect(source.height).toBeGreaterThanOrEqual(1080);
+				expect(sv.options.at(-1)).toMatchObject({
+					disableDefaultUI: true,
+					linksControl: false,
+					showRoadLabels: false,
+					clickToGo: false,
+					scrollwheel: false,
+					motionTracking: false,
+				});
+				expect(offscreen.getPov()).toEqual({ heading: 90, pitch: -10 });
+				expect(offscreen.getZoom()).toBe(0);
+				expect(offscreen.getPano()).toBe("PHOTO");
+				await vi.advanceTimersByTimeAsync(600);
+				const output = await rendering;
+				expect([output.width, output.height]).toEqual([1920, 1080]);
+				expect(pano.snapshot()).toEqual(before);
+				expect(pano.trail).toBe(trail);
+				expect(screen.setVisible).not.toHaveBeenCalled();
+				expect(host.isConnected).toBe(false);
+				expect(gpu.releaseWebglContexts).toHaveBeenCalledWith(surface);
+				expect([...offscreen.listeners.values()].every((listeners) => listeners.size === 0)).toBe(
+					true,
+				);
+			} finally {
+				Object.defineProperty(window, "devicePixelRatio", originalDpr);
+			}
+		},
+	);
+	it("waits through blank frames and restarts the quiet period when tiles sharpen", async () => {
+		const { pano, surface } = await freshPano();
+		const canvas = addSceneCanvas(surface);
+		fill = null;
+		const complete = vi.fn();
+		const settling = pano.image.settled().then(complete);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(complete).not.toHaveBeenCalled();
+		fill = 3;
+		await vi.advanceTimersByTimeAsync(300);
+		fill = 7;
+		await vi.advanceTimersByTimeAsync(300);
+		expect(complete).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(300);
+		await settling;
+		expect(complete).toHaveBeenCalledExactlyOnceWith(canvas);
+	});
+	it("returns the latest nonblank canvas when sharpening continues past the settle timeout", async () => {
+		const { pano, surface } = await freshPano();
+		const canvas = addSceneCanvas(surface);
+		const complete = vi.fn();
+		const settling = pano.image.settled().then(complete);
+		for (let i = 0; i < 30; i++) {
+			fill = i;
+			await vi.advanceTimersByTimeAsync(100);
+		}
+		expect(complete).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(200);
+		await settling;
+		expect(complete).toHaveBeenCalledExactlyOnceWith(canvas);
+	});
+	it.each(["blank", "undersized"])(
+		"rejects %s imagery and disposes the offscreen viewer",
+		async (failure) => {
+			const { pano } = await freshPano();
+			if (failure === "blank") fill = null;
+			const rendering = pano.image.render(view, 1920, 1080);
+			const rejected = expect(rendering).rejects.toThrow(
+				failure === "blank"
+					? "OpenSV did not render offscreen imagery"
+					: "WebGL drawing buffer is only 640x360",
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			const surface = sv.hosts.at(-1)!;
+			const host = surface.parentElement!;
+			addSceneCanvas(surface);
+			await vi.advanceTimersByTimeAsync(3200);
+			await rejected;
+			expect(host.isConnected).toBe(false);
+			expect(gpu.releaseWebglContexts).toHaveBeenCalledWith(surface);
+			expect(pano.exists).toBe(true);
+		},
+	);
+	it("cleans up the offscreen host when viewer initialization fails", async () => {
+		const { pano } = await freshPano();
+		const hidden = document.querySelectorAll('[aria-hidden="true"]').length;
+		lookup.load.mockRejectedValueOnce(new Error("load failed"));
+		await expect(pano.image.render(view, 1920, 1080)).rejects.toThrow("load failed");
+		expect(document.querySelectorAll('[aria-hidden="true"]')).toHaveLength(hidden);
+		expect(pano.exists).toBe(true);
+	});
+	it("waits for the requested panorama's successful load and releases its listener", async () => {
+		const { pano } = await freshPano();
+		const complete = vi.fn();
+		const ready = pano.ready("PHOTO").then(complete);
+		await vi.advanceTimersByTimeAsync(20);
+		visit("OTHER", 1, 2);
+		live().pano = "PHOTO";
+		live().status = "ZERO_RESULTS";
+		live().emit("status_changed");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(complete).not.toHaveBeenCalled();
+		live().status = "OK";
+		live().emit("status_changed");
+		await ready;
+		expect(complete).toHaveBeenCalledExactlyOnceWith(pano);
+		expect(vi.getTimerCount()).toBe(0);
+		await vi.advanceTimersByTimeAsync(16000);
+		expect(complete).toHaveBeenCalledOnce();
+	});
+	it("releases the load listener on timeout", async () => {
+		const { pano } = await freshPano();
+		const waiting = pano.ready("MISSING");
+		const rejected = expect(waiting).rejects.toThrow("Timed out waiting for the panorama to load");
+		await vi.advanceTimersByTimeAsync(15000);
+		await rejected;
+		visit("MISSING", 1, 2);
+		expect(pano.isLoaded).toBe(true);
 	});
 });

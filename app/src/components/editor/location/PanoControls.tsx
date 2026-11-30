@@ -12,7 +12,6 @@ import { useBinding } from "@/lib/util/hotkeys";
 import { useHotkeyRef } from "@/lib/hooks/useHotkey";
 import { usePano, usePanoEvent } from "@/lib/hooks/usePano";
 import { open } from "@tauri-apps/plugin-shell";
-import { renderPanoView } from "@/lib/sv/panoCapture";
 import { copyImageToClipboard } from "@/lib/util/util";
 import { downloadBlob } from "@/lib/util/download";
 import { canvasToBlob } from "@/lib/util/image";
@@ -385,7 +384,7 @@ export const PanoControls = memo(function PanoControls({
 			try {
 				await flashScreenshot(async () => {
 					const view = pano.snapshot();
-					const blob = await canvasToBlob(await renderPanoView(view, 1920, 1080));
+					const blob = await canvasToBlob(await pano.image.render(view, 1920, 1080));
 					const copied = download ? false : await copyImageToClipboard(blob);
 					if (copied) {
 						toast(t("Screenshot copied"));
