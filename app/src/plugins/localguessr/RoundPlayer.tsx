@@ -42,6 +42,7 @@ import {
 	type Place,
 	type RoundResult,
 	type StreakMode,
+	type TimerMode,
 } from "./game";
 import { GuessMap, type ResultPin } from "./GuessMap";
 import { PanoView } from "./PanoView";
@@ -56,7 +57,7 @@ function Timer({
 	running,
 	onExpire,
 }: {
-	mode: "countdown" | "countup";
+	mode: Exclude<TimerMode, "off">;
 	limit: number;
 	startedAt: number;
 	running: boolean;
