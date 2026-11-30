@@ -204,9 +204,9 @@ export function GuessMap({
 		if (!overlay || !ready) return;
 		const layers = [];
 		if (showPool && pool) layers.push(poolLayer(pool, hexToRgb(resolveSvColorHex(prefs.svColor))));
-		if (showResult && truth && guess && ropeZoom !== null) {
-			layers.push(resultLineLayer("lg-line", [{ guess, truth }], ropeZoom));
-		}
+		// Stacked while empty, so its shader is built as the game starts and not on the first result.
+		const line = showResult && truth && guess && ropeZoom !== null ? [{ guess, truth }] : [];
+		layers.push(resultLineLayer("lg-line", line, ropeZoom ?? 1));
 		if (guess) layers.push(pinLayers("lg-guess", [guess], pins.guess, showResult));
 		if (showResult && truth) {
 			layers.push(pinLayers("lg-truth", [truth], pins.answer, showResult));
