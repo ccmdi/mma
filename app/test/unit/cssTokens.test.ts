@@ -8,6 +8,8 @@ const SRC = join(__dirname, "../../src");
 interface Decl {
 	file: string;
 	selector: string;
+	/** The at-rules the declaration sits in, outermost first. */
+	within: string[];
 	prop: string;
 	value: string;
 	line: number;
@@ -53,6 +55,7 @@ function parse(file: string, css: string): Decl[] {
 				decls.push({
 					file,
 					selector: stack[stack.length - 1],
+					within: stack.filter((frame) => frame.startsWith("@")),
 					prop: chunk.slice(0, colon).trim(),
 					value: chunk.slice(colon + 1).trim(),
 					line: start,
@@ -307,6 +310,20 @@ describe("css tokens", () => {
 	it("dialog height easing matches the slow motion tokens", () => {
 		expect(`${RESIZE_MS}ms`).toBe(token("--dur-slow"));
 		expect(RESIZE_EASING).toBe(token("--ease-standard"));
+	});
+});
+
+describe("css motion", () => {
+	// A duration on an element with no transition of its own transitions every property it has,
+	// so each style change lands a frame late and whatever measures or draws beside it is off by one.
+	it("reduced motion turns transitions off instead of shortening them", () => {
+		const shortened = DECLS.filter(
+			(d) =>
+				d.within.some((rule) => rule.includes("prefers-reduced-motion")) &&
+				d.prop === "transition-duration" &&
+				!d.value.startsWith("0s"),
+		).map(where);
+		expect(shortened).toEqual([]);
 	});
 });
 
