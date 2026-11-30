@@ -8,6 +8,11 @@ import { getLocal, setLocal } from "@/lib/hooks/useLocalStorage";
 import { emit } from "@/lib/events";
 
 vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock());
+vi.mock("../../../plugins/heatmap/node_modules/@deck.gl/aggregation-layers/dist/index.js", () => ({
+	HeatmapLayer: class {
+		constructor(readonly props: { id: string; opacity: number }) {}
+	},
+}));
 vi.mock("@/store/maps", () => ({
 	Maps: { setList: vi.fn(), invalidate: vi.fn(async () => {}), reload: vi.fn(async () => {}) },
 }));
