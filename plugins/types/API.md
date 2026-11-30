@@ -6950,7 +6950,7 @@ Movement permissions shared by panorama controls and input handlers.
 `unstable` · unreleased
 
 ```ts
-Movement.get(mode: MovementMode | "noMove"):
+Movement.get(mode: MovementMode):
   | Readonly<{
       move: true;
       look: true;
@@ -6968,21 +6968,21 @@ Movement.get(mode: MovementMode | "noMove"):
     }>
 ```
 
-Read the permissions for a saved movement mode.
+Read the permissions for a movement mode.
 
 #### Movement.options
 
 `unstable` · unreleased
 
 ```ts
-Movement.options(mode: MovementMode | "noMove"): {
+Movement.options(mode: MovementMode): {
   linksControl: boolean;
   clickToGo: boolean;
   scrollwheel: boolean;
 }
 ```
 
-The native navigation options for a saved movement mode.
+The native navigation options for a movement mode.
 
 ## Pano
 

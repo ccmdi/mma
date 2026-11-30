@@ -1,14 +1,13 @@
+import type { MovementMode } from "@/lib/sv/movement";
+import { MAX_SCORE } from "@/lib/geo/scoring";
 import {
 	bestStreak,
 	scoreGuess,
 	streakHit,
-	type MovementMode,
 	type PastGame,
 	type PastRound,
 	type Place,
 } from "./game";
-
-const PERFECT_SCORE = 5000;
 
 export interface Tally {
 	games: number;
@@ -93,7 +92,7 @@ export function pastStats(history: PastGame[]): Stats {
 		const scores = game.rounds.map((r) => scoreGuess(r.guess, r.location, game.maxError).score);
 		const total = scores.reduce((sum, s) => sum + s, 0);
 		overall = added(overall, total, scores.length);
-		perfectRounds += scores.filter((s) => s === PERFECT_SCORE).length;
+		perfectRounds += scores.filter((s) => s === MAX_SCORE).length;
 		trend.push({
 			finishedAt: game.finishedAt,
 			mapName: game.mapName,

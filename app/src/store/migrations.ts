@@ -110,6 +110,22 @@ export const MIGRATIONS: StoredMigration[] = [
 			}
 		},
 	},
+	{
+		since: "0.13.3",
+		key: "mma_plugin:localguessr",
+		describe: "LocalGuessr movement mode: noMove -> no-move",
+		apply: (stored) => {
+			const configs = [
+				stored.config,
+				...[stored.savedGames, stored.history].flatMap((games) =>
+					Array.isArray(games) ? games.map((game) => game?.config) : [],
+				),
+			];
+			for (const config of configs) {
+				if (config?.movementMode === "noMove") config.movementMode = "no-move";
+			}
+		},
+	},
 ];
 
 export function migrationsFor(key: string): Migration[] {

@@ -11,7 +11,8 @@ const viewer = vi.hoisted(() => ({
 vi.mock("@/lib/hooks/usePano", () => ({ usePano: () => viewer }));
 
 import { usePanoNavigation } from "@/components/editor/location/usePanoNavigation";
-import { getSettings, type MovementMode } from "@/store/settings";
+import { getSettings } from "@/store/settings";
+import type { MovementMode } from "@/lib/sv/movement";
 
 function Harness({ mode }: { mode: MovementMode }) {
 	usePanoNavigation({ ...getSettings(), defaultMovementMode: mode });

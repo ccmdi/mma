@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePano } from "@/lib/hooks/usePano";
-import { Movement } from "@/lib/sv/movement";
+import { Movement, type MovementMode } from "@/lib/sv/movement";
 import { t } from "@/lib/i18n";
-import type { MovementMode, RoundLocation } from "./game";
+import type { RoundLocation } from "./game";
 
 /** Show a round while retaining the shared panorama between rounds. */
 export function PanoView({

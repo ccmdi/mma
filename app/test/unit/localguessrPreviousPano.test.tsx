@@ -37,7 +37,7 @@ describe("LocalGuessr panorama", () => {
 		expect(viewer.resetHistory).toHaveBeenCalledTimes(2);
 		expect(viewer.mount).toHaveBeenCalledOnce();
 	});
-	it.each(["moving", "noMove", "nmpz"] as const)("applies %s restrictions", async (mode) => {
+	it.each(["moving", "no-move", "nmpz"] as const)("applies %s restrictions", async (mode) => {
 		await mountAsync(<PanoView round={round("A")} movementMode={mode} />);
 		expect(viewer.configure).toHaveBeenCalledWith(
 			expect.objectContaining({

@@ -5,15 +5,15 @@ import { Flag } from "@/components/primitives/Flag";
 import { Bar } from "@/components/primitives/Bar";
 import { countryName, dateTimeFmt, dayMonthFmt, fmt } from "@/lib/util/format";
 import { t } from "@/lib/i18n";
-import { movementLabels } from "./game";
+import { MOVEMENT_MODES } from "@/store/settings";
+import { MAX_SCORE } from "@/lib/geo/scoring";
 import { getHistory } from "./storage";
 import { pastStats, type TrendPoint } from "./stats";
 
 const W = 640;
 const H = 160;
 const PAD = { left: 44, right: 12, top: 10, bottom: 22 };
-const MAX_ROUND = 5000;
-const Y_TICKS = [0, 2500, 5000];
+const Y_TICKS = [0, MAX_SCORE / 2, MAX_SCORE];
 
 const score = (n: number) => fmt.format(Math.round(n));
 
@@ -22,7 +22,7 @@ function TrendChart({ points }: { points: TrendPoint[] }) {
 	const plotW = W - PAD.left - PAD.right;
 	const plotH = H - PAD.top - PAD.bottom;
 	const x = (i: number) => PAD.left + (i / (points.length - 1)) * plotW;
-	const y = (v: number) => PAD.top + plotH - (v / MAX_ROUND) * plotH;
+	const y = (v: number) => PAD.top + plotH - (v / MAX_SCORE) * plotH;
 	const path = points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p.averageScore)}`).join("");
 	const at = hovered ?? points.length - 1;
 	const focus = points[at];
@@ -201,7 +201,7 @@ export function PastStats({ mapId }: { mapId: string }) {
 						head={[t("Movement"), t("Games"), t("Average round")]}
 						rows={stats.modes.map((m) => ({
 							key: m.mode,
-							cells: [movementLabels()[m.mode], fmt.format(m.games), score(m.averageScore)],
+							cells: [t(MOVEMENT_MODES[m.mode]), fmt.format(m.games), score(m.averageScore)],
 						}))}
 					/>
 

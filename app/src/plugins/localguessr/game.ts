@@ -1,4 +1,4 @@
-import type { MovementMode as PanoMovementMode } from "@/lib/sv/movement";
+import type { MovementMode } from "@/lib/sv/movement";
 import type { GeoResult, Location, Pano } from "@/bindings.gen";
 import type { LatLng, PanoCapture, Selector } from "@/types";
 import { distMeters } from "@/lib/geo/geo";
@@ -6,20 +6,14 @@ import { createLocation } from "@/types";
 import { LocationFlag } from "@/bindings.consts";
 import { computeScore } from "@/lib/geo/scoring";
 import { cmd } from "@/lib/commands";
-import { t } from "@/lib/i18n";
 import { StreetView } from "@/lib/sv/streetView";
 import { Query } from "@/store/query";
 import { selection } from "@/store/selections";
 import { shuffle } from "@/lib/util/util";
 
-export type MovementMode = Exclude<PanoMovementMode, "no-move"> | "noMove";
 export type RoundMode = "classic" | "infinite";
 export type TimerMode = "off" | "countdown" | "countup";
 export type StreakMode = "off" | "country" | "state";
-
-export function movementLabels(): Record<MovementMode, string> {
-	return { moving: t("Moving"), noMove: t("No move"), nmpz: t("NMPZ") };
-}
 
 export interface GameConfig {
 	movementMode: MovementMode;

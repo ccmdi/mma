@@ -1,4 +1,4 @@
-import { Movement, type MovementMode as PanoMovementMode } from "@/lib/sv/movement";
+import { Movement, type MovementMode } from "@/lib/sv/movement";
 import { bridgeAcrossWindows, emit as emitEvent, useEventValue } from "@/lib/events";
 import { getLocal, setLocal, reloadLocal, persisted } from "@/lib/hooks/useLocalStorage";
 import { msg } from "@/lib/i18n";
@@ -24,7 +24,7 @@ export const LANGUAGES = {
 export const MOVEMENT_MODES = {
 	moving: msg("Moving"),
 	"no-move": msg("No Move"),
-	nmpz: "NMPZ",
+	nmpz: msg("NMPZ"),
 } as const satisfies Record<MovementMode, string>;
 /** @api @unstable */
 export const SEEN_RESOLUTIONS = {
@@ -122,7 +122,6 @@ export const PREVIEW_ASPECT_RATIOS = {
 } as const;
 
 export type Language = keyof typeof LANGUAGES;
-export type MovementMode = PanoMovementMode;
 /** @api @unstable */
 export const MOVEMENT_CYCLE = Object.keys(MOVEMENT_MODES) as MovementMode[];
 export type ExactDateFormat = keyof typeof EXACT_DATE_FORMATS;

@@ -4512,8 +4512,8 @@ declare const modes: Readonly<{
 export type MovementMode = keyof typeof modes;
 /** Movement permissions shared by panorama controls and input handlers. @api @unstable */
 declare const Movement: Readonly<{
-    /** Read the permissions for a saved movement mode. @unstable */
-    get: (mode: MovementMode | "noMove") => Readonly<{
+    /** Read the permissions for a movement mode. @unstable */
+    get: (mode: MovementMode) => Readonly<{
         move: true;
         look: true;
         zoom: true;
@@ -4526,8 +4526,8 @@ declare const Movement: Readonly<{
         look: false;
         zoom: false;
     }>;
-    /** The native navigation options for a saved movement mode. @unstable */
-    options(mode: MovementMode | "noMove"): {
+    /** The native navigation options for a movement mode. @unstable */
+    options(mode: MovementMode): {
         linksControl: boolean;
         clickToGo: boolean;
         scrollwheel: boolean;

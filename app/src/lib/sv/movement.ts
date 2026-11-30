@@ -9,10 +9,10 @@ export type MovementMode = keyof typeof modes;
 
 /** Movement permissions shared by panorama controls and input handlers. @api @unstable */
 export const Movement = Object.freeze({
-	/** Read the permissions for a saved movement mode. */
-	get: (mode: MovementMode | "noMove") => modes[mode === "noMove" ? "no-move" : mode],
-	/** The native navigation options for a saved movement mode. */
-	options(mode: MovementMode | "noMove") {
+	/** Read the permissions for a movement mode. */
+	get: (mode: MovementMode) => modes[mode],
+	/** The native navigation options for a movement mode. */
+	options(mode: MovementMode) {
 		const { move, zoom } = this.get(mode);
 		return { linksControl: move, clickToGo: move, scrollwheel: zoom };
 	},

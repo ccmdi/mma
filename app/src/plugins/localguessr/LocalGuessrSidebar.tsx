@@ -1,3 +1,5 @@
+import type { MovementMode } from "@/lib/sv/movement";
+import { MOVEMENT_CYCLE, MOVEMENT_MODES } from "@/store/settings";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import { mdiDeleteOutline, mdiEarth, mdiHistory, mdiPlay, mdiRestart } from "@mdi/js";
@@ -29,13 +31,11 @@ import {
 	INFINITE_BATCH,
 	hydrateSession,
 	locate,
-	movementLabels,
 	pastTotal,
 	reduce,
 	toPastGame,
 	type Game,
 	type GameConfig,
-	type MovementMode,
 	type PastGame,
 	type RoundMode,
 	type Session,
@@ -89,7 +89,7 @@ function SavedGameCard({
 		>
 			<div className="entry-list__name truncate">{t("Round {n}", { n: round })}</div>
 			<div className="entry-list__meta">
-				<span>{movementLabels()[game.config.movementMode]}</span>
+				<span>{t(MOVEMENT_MODES[game.config.movementMode])}</span>
 				<span title={dateTimeFmt.format(game.roundStartedAt)}>
 					{relativeTime(game.roundStartedAt / 1000)}
 				</span>
@@ -121,7 +121,7 @@ function PastGameCard({
 			<div className="entry-list__name truncate">{fmt.format(pastTotal(game))}</div>
 			<div className="entry-list__meta">
 				<span>{t("{n} rounds", { n: game.rounds.length })}</span>
-				<span>{movementLabels()[game.config.movementMode]}</span>
+				<span>{t(MOVEMENT_MODES[game.config.movementMode])}</span>
 				<span>{formatElapsed(game.rounds.reduce((sum, r) => sum + r.elapsedMs, 0))}</span>
 				<span title={dateTimeFmt.format(game.finishedAt)}>
 					{relativeTime(game.finishedAt / 1000)}
@@ -394,11 +394,10 @@ export function LocalGuessrSidebar({ onClose }: { onClose: () => void }) {
 								<SegmentedControl<MovementMode>
 									value={config.movementMode}
 									onChange={(movementMode) => patch({ movementMode })}
-									options={[
-										...(Object.entries(movementLabels()) as [MovementMode, string][]).map(
-											([value, label]) => ({ value, label }),
-										),
-									]}
+									options={MOVEMENT_CYCLE.map((value) => ({
+										value,
+										label: t(MOVEMENT_MODES[value]),
+									}))}
 								/>
 							</Field>
 							<Field label={t("Rounds")}>
