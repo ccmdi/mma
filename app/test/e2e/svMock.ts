@@ -157,7 +157,7 @@ export function installSvMock(): void {
 		};
 		proto.getPosition = function (this: ViewerInst) {
 			const p = this.__mpos;
-			return p ? { lat: () => p.lat, lng: () => p.lng } : null;
+			return p ? { lat: () => p.lat, lng: () => p.lng, toJSON: () => ({ ...p }) } : null;
 		};
 		proto.__mmaMocked = true;
 	};
