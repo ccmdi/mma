@@ -19,7 +19,43 @@ interface TileState {
 	/** Layers yet to settle, by load or by error. */
 	pending: number;
 	released: boolean;
+	/** Shows every layer that has arrived, and signals load once none is left to come. */
+	draw: () => void;
 }
+
+/** Work run a few at a time, one batch a frame, oldest first. Work already waiting is not
+ *  added twice. */
+class Paced {
+	private waiting = new Set<() => void>();
+	private frame = 0;
+	private perFrame: number;
+
+	constructor(perFrame: number) {
+		this.perFrame = perFrame;
+	}
+
+	add(work: () => void) {
+		this.waiting.add(work);
+		this.frame ||= requestAnimationFrame(this.run);
+	}
+
+	delete(work: () => void) {
+		this.waiting.delete(work);
+	}
+
+	private run = () => {
+		this.frame = 0;
+		for (const work of [...this.waiting].slice(0, this.perFrame)) {
+			this.waiting.delete(work);
+			work();
+		}
+		if (this.waiting.size > 0) this.frame = requestAnimationFrame(this.run);
+	};
+}
+
+/** A view whose tiles are all cached lands them in one frame, and each draw costs the GPU a
+ *  few milliseconds. */
+const tileDraws = new Paced(4);
 
 const covers = (l: TileLayer, zoom: number) =>
 	zoom >= (l.minZoom ?? -Infinity) && zoom <= (l.maxZoom ?? Infinity);
@@ -83,6 +119,16 @@ function initCompositeMapType() {
 				loading: [],
 				pending: drawn.length,
 				released: false,
+				draw: () => {
+					paint(canvas, drawn, state.images, zoom);
+					if (state.pending > 0) return;
+					// The sources were only held so a late arrival could repaint the stack in
+					// order. Nothing repaints once they have all settled, so let the decoded
+					// bitmaps go and leave the tile costing one canvas.
+					state.images.length = 0;
+					state.loading.length = 0;
+					google.maps.event.trigger(canvas, "load");
+				},
 			};
 			this.tiles.set(canvas, state);
 
@@ -94,29 +140,16 @@ function initCompositeMapType() {
 				return canvas;
 			}
 
-			const settle = () => {
-				if (state.released || --state.pending > 0) return;
-				// The sources were only held so a late arrival could repaint the stack in
-				// order. Nothing repaints once they have all settled, so let the decoded
-				// bitmaps go and leave the tile costing one canvas.
-				state.images.length = 0;
-				state.loading.length = 0;
-				google.maps.event.trigger(canvas, "load");
-			};
 			drawn.forEach((layer, i) => {
 				const img = new Image();
-				img.onload = () => {
+				const settle = (arrived: HTMLImageElement | null) => {
 					img.onload = img.onerror = null;
-					if (!state.released) {
-						state.images[i] = img;
-						paint(canvas, drawn, state.images, zoom);
-					}
-					settle();
+					state.images[i] = arrived;
+					state.pending--;
+					tileDraws.add(state.draw);
 				};
-				img.onerror = () => {
-					img.onload = img.onerror = null;
-					settle();
-				};
+				img.onload = () => settle(img);
+				img.onerror = () => settle(null);
 				img.src = layer.url(coord.x, coord.y, zoom);
 				state.loading.push(img);
 			});
@@ -129,6 +162,7 @@ function initCompositeMapType() {
 			const state = this.tiles.get(canvas);
 			if (!state) return;
 			state.released = true;
+			tileDraws.delete(state.draw);
 			for (const img of state.loading) {
 				img.onload = img.onerror = null;
 				img.src = "";

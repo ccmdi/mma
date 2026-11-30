@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("@/lib/sv/opensv", async () => (await import("./fixtures/mocks")).googleMapsMock());
 
@@ -38,13 +38,25 @@ const layer = (name: string, extra: Partial<TileLayer> = {}): TileLayer => ({
 const triggers = () => vi.mocked(google.maps.event.trigger).mock.calls;
 const loadCount = (el: unknown) => triggers().filter((c) => c[0] === el && c[1] === "load").length;
 
-const getTile = (mt: google.maps.ImageMapType) =>
-	mt.getTile({ x: 1, y: 2 } as never, 7, document) as HTMLCanvasElement;
+const getTile = (mt: google.maps.ImageMapType, x = 1) =>
+	mt.getTile({ x, y: 2 } as never, 7, document) as HTMLCanvasElement;
+
+const frames: FrameRequestCallback[] = [];
+const frame = () => {
+	for (const fn of frames.splice(0)) fn(0);
+};
+const drawn = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 
 beforeEach(() => {
 	FakeImage.made = [];
 	vi.mocked(google.maps.event.trigger).mockClear();
 	vi.stubGlobal("Image", FakeImage);
+	vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => frames.push(fn));
+	drawn.mockClear();
+});
+
+afterEach(() => {
+	while (frames.length > 0) frame();
 });
 
 describe("composite map type", () => {
@@ -73,7 +85,54 @@ describe("composite map type", () => {
 		FakeImage.made[0].load();
 		expect(loadCount(tile)).toBe(0);
 		FakeImage.made[1].load();
+		expect(loadCount(tile)).toBe(0);
+		frame();
 		expect(loadCount(tile)).toBe(1);
+	});
+
+	it("draws a tile once for layers that arrive in the same frame", () => {
+		getTile(createCompositeMapType([layer("a"), layer("b")]));
+		FakeImage.made[0].load();
+		FakeImage.made[1].load();
+		frame();
+		expect(drawn).toHaveBeenCalledTimes(1);
+	});
+
+	it("redraws the whole stack when a layer arrives in a later frame", () => {
+		const tile = getTile(createCompositeMapType([layer("a"), layer("b")]));
+		FakeImage.made[0].load();
+		frame();
+		expect(loadCount(tile)).toBe(0);
+		FakeImage.made[1].load();
+		frame();
+		expect(drawn).toHaveBeenCalledTimes(2);
+		expect(loadCount(tile)).toBe(1);
+	});
+
+	// A view whose tiles are all cached lands them in one frame, and drawing every one of
+	// them there stalls it.
+	it("spreads tiles that arrive together over frames, in order", () => {
+		const mt = createCompositeMapType([layer("a")]);
+		const tiles = Array.from({ length: 10 }, (_, x) => getTile(mt, x));
+		for (const img of FakeImage.made) img.load();
+		const loaded = () => tiles.filter((tile) => loadCount(tile) === 1).length;
+		frame();
+		expect(loaded()).toBe(4);
+		frame();
+		expect(loaded()).toBe(8);
+		frame();
+		expect(loaded()).toBe(10);
+		expect(tiles.slice(0, 4).every((tile) => loadCount(tile) === 1)).toBe(true);
+	});
+
+	it("gives a released tile no turn", () => {
+		const mt = createCompositeMapType([layer("a")]);
+		const tiles = Array.from({ length: 6 }, (_, x) => getTile(mt, x));
+		for (const img of [...FakeImage.made]) img.load();
+		mt.releaseTile(tiles[0]);
+		mt.releaseTile(tiles[1]);
+		frame();
+		expect(tiles.map(loadCount)).toEqual([0, 0, 1, 1, 1, 1]);
 	});
 
 	// One failing layer used to leave the tile permanently unloaded, which pinned the
@@ -82,6 +141,7 @@ describe("composite map type", () => {
 		const tile = getTile(createCompositeMapType([layer("a"), layer("b")]));
 		FakeImage.made[0].load();
 		FakeImage.made[1].fail();
+		frame();
 		expect(loadCount(tile)).toBe(1);
 	});
 
@@ -93,6 +153,7 @@ describe("composite map type", () => {
 		expect(FakeImage.made.every((i) => i.onload === null && i.onerror === null)).toBe(true);
 		FakeImage.made[0].load();
 		FakeImage.made[1].load();
+		frame();
 		expect(loadCount(tile)).toBe(0);
 	});
 
@@ -111,8 +172,10 @@ describe("composite map type", () => {
 				tile,
 			)!.images.length;
 		FakeImage.made[0].load();
+		frame();
 		expect(held()).toBe(2);
 		FakeImage.made[1].load();
+		frame();
 		expect(held()).toBe(0);
 	});
 });
