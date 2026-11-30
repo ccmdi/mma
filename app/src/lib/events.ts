@@ -57,8 +57,6 @@ const EVENT_DEFS = {
 	"anchor:changed": event<void>(),
 	/** @unstable */
 	"viewport-lock:changed": event<void>(),
-	/** @unstable */
-	"trail:changed": event<void>(),
 	"seen:changed": event<void>(),
 	"account:changed": event<void>(),
 	/** @unstable */
@@ -254,7 +252,6 @@ export const OVERLAY_REPAINT_EVENTS = [
 	"snapshot:changed",
 	"editor:changed",
 	"scene:changed",
-	"trail:changed",
 	"seen:changed",
 	"anchor:changed",
 	"measure:changed",

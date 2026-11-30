@@ -1390,23 +1390,6 @@ Editor.setArea(area: WorkArea): void
 Transition the editor pane, enforcing state invariants:
 leaving "location" closes the open location, leaving "plugin" clears the plugin id.
 
-#### Editor.trail
-
-`unstable` · since v0.13.0
-
-```ts
-Editor.trail: {
-  get: () => [number, number][];
-  heading: () => number;
-  reset: (lng: number, lat: number, heading: number) => void;
-  push: (lng: number, lat: number) => void;
-  face: (heading: number) => void;
-  clear: () => void;
-}
-```
-
-The positions the viewer has walked through since the location opened, [lng, lat].
-
 #### Editor.use
 
 `stable` · since v0.12.0
@@ -7000,7 +6983,7 @@ The app's default pano viewer.
 Pano.back(): boolean
 ```
 
-Return to the previous panorama while preserving the current camera.
+Remove the current visit and return to the previous panorama with the camera unchanged.
 
 #### Pano.camera
 
@@ -7057,6 +7040,16 @@ Pano.captureImage(width: number, height: number): HTMLCanvasElement | null
 ```
 
 Cover-crop the live imagery, returning null before real imagery renders.
+
+#### Pano.clearTrail
+
+`unstable` · unreleased
+
+```ts
+Pano.clearTrail(): void
+```
+
+Forget the panoramas visited before the next navigation.
 
 #### Pano.configure
 
@@ -7231,16 +7224,6 @@ Pano.remember(frame?: Partial<LocationPOV>): (() => boolean) | null
 
 Remember this panorama and camera fields as a return operation for the current mount.
 
-#### Pano.resetHistory
-
-`unstable` · unreleased
-
-```ts
-Pano.resetHistory(): void
-```
-
-Forget the panoramas visited before the next navigation.
-
 #### Pano.show
 
 `unstable` · since v0.12.0
@@ -7295,6 +7278,16 @@ Pano.toast(message: string, durationMs: number): void
 ```
 
 Show a message over this viewer for the given duration in milliseconds.
+
+#### Pano.trail
+
+`unstable` · unreleased
+
+```ts
+Pano.trail: readonly Readonly<Pick<Pano, "id" | "lat" | "lng">>[]
+```
+
+The loaded panoramas visited in order, including the current panorama.
 
 #### Pano.zoom
 

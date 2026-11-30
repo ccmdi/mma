@@ -31,7 +31,8 @@ export type PanoEvent =
 	| "links_changed"
 	| "status_changed"
 	| "pano_changed"
-	| "loaded";
+	| "loaded"
+	| "trail_changed";
 
 const REVEAL_MS = 280;
 const TURN_MS = 160;
@@ -61,13 +62,14 @@ class Viewer {
 		status_changed: new Set(),
 		pano_changed: new Set(),
 		loaded: new Set(),
+		trail_changed: new Set(),
 	};
 	private listeners: google.maps.MapsEventListener[] = [];
 	private readonly mounts: HTMLElement[] = [];
 	private containerObserver: ResizeObserver | null = null;
 	private resizeFrame = 0;
 	private lock: Readonly<LocationPOV> | null = null;
-	private trail: { here: string | null; behind: string[] } = { here: null, behind: [] };
+	private visits: readonly Readonly<Pick<Pano, "id" | "lat" | "lng">>[] = [];
 	private readonly initialization = latest<void>();
 	private readonly loading = this.initialization.replace(async (signal) => {
 		await loadOpenSV();
@@ -118,6 +120,11 @@ class Viewer {
 		return (this.native?.getLinks() ?? [])
 			.filter((link) => link != null)
 			.map((link) => ({ ...link }));
+	}
+
+	/** The loaded panoramas visited in order, including the current panorama. */
+	get trail() {
+		return this.visits;
 	}
 
 	/** The camera's live zoom, viewport limits and stored representation. */
@@ -333,22 +340,29 @@ class Viewer {
 		const root = this.root();
 		if (root) root.style.backgroundColor = "#000";
 		for (const event of Object.keys(this.subscribers) as PanoEvent[]) {
-			if (event !== "loaded")
+			if (event !== "loaded" && event !== "trail_changed")
 				this.listeners.push(this.viewer.addListener(event, () => this.emit(event)));
 		}
 		this.listeners.push(
-			this.viewer.addListener("pano_changed", () => {
-				const id = this.panoId;
-				if (id && id !== this.trail.here) {
-					if (this.trail.here) this.trail.behind.push(this.trail.here);
-					this.trail.here = id;
-				}
-				void this.camera.lock.apply();
-			}),
+			this.viewer.addListener("pano_changed", () => void this.camera.lock.apply()),
 		);
 	}
 
 	private emit = (event: PanoEvent) => {
+		if (event === "loaded") {
+			const id = this.panoId;
+			const position = this.position;
+			const last = this.visits.at(-1);
+			if (
+				id &&
+				position &&
+				(last?.id !== id || last.lat !== position.lat || last.lng !== position.lng)
+			) {
+				const before = last?.id === id ? this.visits.slice(0, -1) : this.visits;
+				this.visits = [...before, { id, ...position }];
+				this.emit("trail_changed");
+			}
+		}
 		for (const fn of [...this.subscribers[event]]) fn();
 		if (event === "status_changed" && this.isLoaded) this.emit("loaded");
 	};
@@ -477,16 +491,19 @@ class Viewer {
 	};
 
 	/** Forget the panoramas visited before the next navigation. */
-	resetHistory = () => {
-		this.trail = { here: null, behind: [] };
+	clearTrail = () => {
+		if (this.visits.length === 0) return;
+		this.visits = [];
+		this.emit("trail_changed");
 	};
 
-	/** Return to the previous panorama while preserving the current camera. */
+	/** Remove the current visit and return to the previous panorama with the camera unchanged. */
 	back = (): boolean => {
-		const previous = this.trail.behind.pop();
-		if (!previous) return false;
-		this.trail.here = previous;
-		return this.jump(previous, this.camera.orientation);
+		const previous = this.visits.at(-2);
+		if (!previous || !this.exists) return false;
+		this.visits = this.visits.slice(0, -1);
+		this.emit("trail_changed");
+		return this.jump(previous.id, this.camera.orientation);
 	};
 
 	/** Remember this panorama and camera fields as a return operation for the current mount. */
@@ -684,6 +701,7 @@ class Viewer {
 		this.moves.cancel();
 		this.initialization.cancel();
 		this.clearViewer();
+		this.clearTrail();
 		this.mounts.length = 0;
 		this.containerObserver?.disconnect();
 		this.container.remove();

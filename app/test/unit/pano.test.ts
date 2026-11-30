@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { mount } from "./fixtures/harness";
+import type SDFMarkerLayer from "@/lib/render/sdf-marker-layer/SDFMarkerLayer";
 import type { PanoViewer } from "@/lib/sv/pano";
 import type { Location, Pano } from "@/bindings.gen";
 import { LocationFlag } from "@/bindings.consts";
@@ -105,14 +106,16 @@ const session = vi.hoisted(() => ({
 	pano: null as PanoViewer | null,
 	open: null as { location: Location; layer: object } | null,
 	edit: vi.fn(),
-	trail: { reset: vi.fn(), clear: vi.fn(), push: vi.fn(), face: vi.fn() },
 }));
 vi.mock("@/lib/hooks/usePano", () => ({ usePano: () => session.pano }));
 vi.mock("@/store/editor", () => ({
 	Editor: {
 		use: (select: (s: { open: typeof session.open }) => unknown) => select(session),
 		draft: () => ({ edit: session.edit }),
-		trail: session.trail,
+		get: () => ({
+			open: session.open ? { ...session.open, spawn: session.open.location } : null,
+			workArea: "location",
+		}),
 	},
 }));
 vi.mock("@/components/editor/location/PanoControls", () => ({ sendHideCar: () => {} }));
@@ -180,6 +183,12 @@ function stubCanvas2d(fill: number | null): () => void {
 
 const live = () => sv.instances[sv.instances.length - 1];
 
+function visit(id: string, lat: number, lng: number) {
+	live().pano = id;
+	live().positionState = { lat, lng };
+	live().emit("status_changed");
+}
+
 beforeEach(() => {
 	sv.instances.length = 0;
 	sv.options.length = 0;
@@ -189,7 +198,7 @@ beforeEach(() => {
 	lookup.metadata.mockReset();
 	lookup.offset.mockReset();
 	session.edit.mockClear();
-	for (const spy of Object.values(session.trail)) spy.mockClear();
+	session.open = null;
 	vi.stubGlobal(
 		"ResizeObserver",
 		class {
@@ -542,8 +551,8 @@ describe("editor pano sessions", () => {
 			lookup.resolve.mockResolvedValue(resolved("A"));
 			const first = await open({ ...loc("A"), flags, heading: 75 }, pano);
 			expect(session.edit).toHaveBeenLastCalledWith({ panoId: "A", lat: 12, lng: 34 });
-			expect(session.trail.push).toHaveBeenLastCalledWith(34, 12);
-			expect(session.trail.face).toHaveBeenLastCalledWith(75);
+			expect(pano.trail).toEqual([{ id: "A", lat: 12, lng: 34 }]);
+			expect(pano.camera.orientation.heading).toBe(75);
 			first.unmount();
 			session.edit.mockClear();
 			const second = await open({ ...loc("A"), flags }, pano);
@@ -567,14 +576,14 @@ describe("editor pano sessions", () => {
 		live().positionState = { lat: 56, lng: 78 };
 		live().emit("status_changed");
 		expect(session.edit).toHaveBeenLastCalledWith({ panoId: "WALK", lat: 56, lng: 78 });
-		expect(session.trail.push.mock.calls).toEqual([
-			[34, 12],
-			[78, 56],
+		expect(pano.trail).toEqual([
+			{ id: "A", lat: 12, lng: 34 },
+			{ id: "WALK", lat: 56, lng: 78 },
 		]);
 		mounted.unmount();
+		expect(pano.trail).toEqual([]);
 		live().emit("status_changed");
 		expect(session.edit).toHaveBeenCalledTimes(2);
-		expect(session.trail.clear).toHaveBeenCalledOnce();
 	});
 });
 
@@ -674,32 +683,135 @@ describe("navigation and locking", () => {
 });
 
 describe("panorama history and remembered views", () => {
-	it("walks backwards without recording the return as a new visit", async () => {
+	it("shortens the trail on Back and preserves the camera without recording the return twice", async () => {
 		const { pano } = await freshPano();
-		for (const id of ["A", "B", "C"]) {
-			pano.jump(id);
-			live().emit("pano_changed");
-		}
+		for (const [i, id] of ["A", "B", "C"].entries()) visit(id, i, i);
+		const before = pano.trail;
 		pano.camera.look({ heading: 123, pitch: -10, zoom: 2 });
 		expect(pano.back()).toBe(true);
-		live().emit("pano_changed");
-		expect(pano.panoId).toBe("B");
+		expect(pano.trail.map((p) => p.id)).toEqual(["A", "B"]);
+		visit("B", 1, 1);
+		expect(pano.trail).toHaveLength(2);
 		expect(pano.camera.value).toEqual({ heading: 123, pitch: -10, zoom: 2 });
+		expect(before).toHaveLength(3);
 		expect(pano.back()).toBe(true);
-		live().emit("pano_changed");
-		expect(pano.panoId).toBe("A");
+		visit("A", 0, 0);
+		expect(pano.trail).toEqual([{ id: "A", lat: 0, lng: 0 }]);
 		expect(pano.back()).toBe(false);
 	});
-	it("starts a fresh history without including the outgoing panorama", async () => {
+	it("clears the trail once and starts the next navigation without the outgoing panorama", async () => {
 		const { pano } = await freshPano();
-		pano.jump("A");
-		live().emit("pano_changed");
-		pano.jump("B");
-		live().emit("pano_changed");
-		pano.resetHistory();
-		pano.jump("X");
-		live().emit("pano_changed");
+		visit("A", 0, 0);
+		visit("B", 1, 1);
+		const changed = vi.fn();
+		pano.on("trail_changed", changed);
+		pano.clearTrail();
+		pano.clearTrail();
+		expect(pano.trail).toEqual([]);
+		expect(changed).toHaveBeenCalledOnce();
+		visit("X", 2, 2);
+		expect(pano.trail).toEqual([{ id: "X", lat: 2, lng: 2 }]);
 		expect(pano.back()).toBe(false);
+	});
+	it("records loaded ids and coordinates, deduplicates notifications and keeps repeated visits", async () => {
+		const { pano } = await freshPano();
+		const changed = vi.fn();
+		pano.on("trail_changed", changed);
+		live().emit("status_changed");
+		live().pano = "A";
+		live().emit("pano_changed");
+		live().emit("status_changed");
+		expect(pano.trail).toEqual([]);
+		visit("A", 1, 2);
+		visit("A", 1, 2);
+		expect(changed).toHaveBeenCalledOnce();
+		visit("A", 3, 4);
+		expect(pano.trail).toEqual([{ id: "A", lat: 3, lng: 4 }]);
+		visit("B", 3, 4);
+		visit("A", 3, 4);
+		expect(pano.trail.map((p) => p.id)).toEqual(["A", "B", "A"]);
+		const trail = pano.trail;
+		pano.camera.look({ heading: 90 });
+		live().emit("pov_changed");
+		expect(pano.trail).toBe(trail);
+		expect(pano.trail.at(-1)).toEqual({ id: "A", lat: 3, lng: 4 });
+	});
+	it("keeps visits and trail notifications independent for each viewer", async () => {
+		const { pano } = await freshPano();
+		visit("EDITOR", 1, 2);
+		const changed = vi.fn();
+		pano.on("trail_changed", changed);
+		const other = await pano.create().ready();
+		visit("GAME_A", 3, 4);
+		visit("GAME_B", 5, 6);
+		expect(other.back()).toBe(true);
+		expect(other.trail.map((p) => p.id)).toEqual(["GAME_A"]);
+		expect(pano.trail.map((p) => p.id)).toEqual(["EDITOR"]);
+		other.dispose();
+		expect(other.trail).toEqual([]);
+		expect(changed).not.toHaveBeenCalled();
+	});
+	it("draws the same trail shorter on Back and points its tip using the live camera", async () => {
+		const { pano } = await freshPano();
+		const { Store } = await import("@/store/store");
+		const { buildSceneLayers } = await import("@/lib/render/buildSceneLayers");
+		const { CellManager } = await import("@/lib/render/CellManager");
+		Store.patch({ map: {} as import("@/bindings.gen").MapMeta });
+		session.open = { location: loc("A"), layer: {} };
+		const scene = new CellManager();
+		const layers = () =>
+			buildSceneLayers(scene, {
+				trail: pano.trail,
+				heading: pano.camera.orientation.heading,
+				markerStyle: "arrow",
+				markerOpacity: 1,
+				selectedOpacity: 1,
+				markerSize: 1,
+				showPerfectScoreCircle: false,
+				scoreMaxError: 0,
+				svPanoramas: false,
+				svTrail: true,
+				svTrailColor: [0, 0, 0],
+				svTrailPosition: true,
+				panoDotColor: [0, 0, 0],
+				panoDotScaled: false,
+				openLocationColor: [0, 0, 0],
+				importPreviewColor: [0, 0, 0],
+				freehandPath: null,
+				polygonVertices: null,
+			});
+		visit("A", 1, 2);
+		visit("B", 3, 4);
+		visit("C", 5, 6);
+		expect(layers().find((l) => l.id === "sv-trail")?.props.data).toHaveLength(2);
+		pano.camera.look({ heading: 75 });
+		pano.back();
+		expect(layers().find((l) => l.id === "sv-trail")?.props.data).toEqual([
+			expect.objectContaining({
+				path: [
+					[2, 1],
+					[4, 3],
+				],
+			}),
+		]);
+		const tip = () =>
+			layers().find((l) => l.id === "sv-trail-position") as
+				| SDFMarkerLayer<[number, number]>
+				| undefined;
+		expect(tip()?.props.data).toEqual([[4, 3]]);
+		expect(tip()?.props.getAngle).toBe(-75);
+		pano.camera.look({ heading: 90 });
+		expect(tip()?.props.getAngle).toBe(-90);
+		pano.back();
+		expect(layers().find((l) => l.id === "sv-trail")).toBeUndefined();
+		visit("B", 1, 2);
+		expect(pano.trail).toHaveLength(2);
+		expect(layers().find((l) => l.id === "sv-trail")).toBeUndefined();
+		visit("C", 3, 4);
+		expect(layers().find((l) => l.id === "sv-trail")?.props.data).toHaveLength(1);
+		session.open = null;
+		expect(layers().find((l) => l.id === "sv-trail")).toBeUndefined();
+		scene.clear();
 	});
 	it("remembers selected camera fields without restoring omitted zoom", async () => {
 		const { pano } = await freshPano();

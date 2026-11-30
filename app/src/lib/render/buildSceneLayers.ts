@@ -1,3 +1,4 @@
+import type { PanoViewer } from "@/lib/sv/pano";
 import type { Layer } from "@deck.gl/core";
 import {
 	ScatterplotLayer,
@@ -62,10 +63,10 @@ const OUTLINED_DOT = {
 	pickable: false,
 } as const;
 
-function trailSegments(trail: [number, number][]) {
-	const count = trail.length - 1;
-	return trail.slice(0, -1).map((pt, i) => ({
-		path: [pt, trail[i + 1]] as [number, number][],
+function trailSegments(positions: [number, number][]) {
+	const count = positions.length - 1;
+	return positions.slice(0, -1).map((pt, i) => ({
+		path: [pt, positions[i + 1]] as [number, number][],
 		alpha: count === 1 ? 255 : Math.round(50 + (205 * i) / (count - 1)),
 	}));
 }
@@ -82,6 +83,8 @@ export const DIFF_COLORS: Record<"added" | "removed" | "updated", RGB> = {
 };
 
 interface SceneContext {
+	trail: PanoViewer["trail"];
+	heading: number;
 	markerStyle: MarkerStyle;
 	markerOpacity: number;
 	selectedOpacity: number;
@@ -226,9 +229,12 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 		}
 	}
 
-	const svTrail = Editor.trail.get();
-	if (ctx.svTrail && svTrail.length >= 2) {
-		const segments = trailSegments(svTrail);
+	const openLoc = Editor.get().open?.spawn;
+	const positions = (openLoc ? ctx.trail : [])
+		.map(({ lng, lat }) => [lng, lat] as [number, number])
+		.filter((point, i, all) => i === 0 || point[0] !== all[i - 1][0] || point[1] !== all[i - 1][1]);
+	if (ctx.svTrail && positions.length >= 2) {
+		const segments = trailSegments(positions);
 		layers.push(
 			new PathLayer<(typeof segments)[number]>({
 				...SCREEN_LINE,
@@ -245,14 +251,14 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 			layers.push(
 				new SDFMarkerLayer<[number, number]>({
 					id: "sv-trail-position",
-					data: [svTrail[svTrail.length - 1]],
+					data: [positions[positions.length - 1]],
 					getPosition: (d) => renderPos(d[0], d[1]),
 					shape: s.shape,
 					radiusPixels: s.radiusPixels * ctx.markerSize - line,
 					getFillColor: [255, 255, 255, 220],
 					lineWidthPixels: line,
 					lineColor: [...ctx.svTrailColor, 255],
-					getAngle: s.angle ? -Editor.trail.heading() : 0,
+					getAngle: s.angle ? -ctx.heading : 0,
 				}),
 			);
 		}
@@ -260,7 +266,6 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 
 	// The open-location marker renders even with no committed locations so previews (staged/seen)
 	// on an empty map still show — and it draws on top of the preview dots, which is the highlight.
-	const openLoc = Editor.get().open?.spawn;
 	if (openLoc) {
 		const openColor: RGBA = [...ctx.openLocationColor, 255];
 		const s = MARKER_STYLE[ctx.markerStyle];
@@ -282,9 +287,7 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 	}
 
 	if (ctx.showPerfectScoreCircle && openLoc && cm.totalCount > 0) {
-		const trail = Editor.trail.get();
-		const last = trail.length ? trail[trail.length - 1] : null;
-		const center = last ? { lng: last[0], lat: last[1] } : { lat: openLoc.lat, lng: openLoc.lng };
+		const center = ctx.trail.at(-1) ?? openLoc;
 		layers.push(
 			new ScatterplotLayer({
 				id: PERFECT_SCORE_LAYER_ID,

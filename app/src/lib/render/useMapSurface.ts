@@ -1,5 +1,6 @@
+import { Pano } from "@/lib/sv/pano";
 import { useCallback, useEffect, useEffectEvent, useRef, type RefObject } from "react";
-import type { PickingInfo } from "@deck.gl/core";
+import type { Layer, PickingInfo } from "@deck.gl/core";
 import { buildSceneLayers } from "@/lib/render/buildSceneLayers";
 import { Scene } from "@/lib/render/scene";
 import type { MapHost, DeckOverlayHandle } from "@/lib/map/mapHost";
@@ -13,6 +14,7 @@ import { useBinding } from "@/lib/util/hotkeys";
 import { useMapKeyboardNav } from "@/lib/hooks/useMapKeyboardNav";
 import { layerOpacity, type MapEmbedPrefs } from "@/store/mapEmbedPrefs";
 import { Editor } from "@/store/editor";
+import { debounce } from "@/lib/util/concurrent";
 
 export interface MapSurfaceOpts {
 	prefs: MapEmbedPrefs;
@@ -42,6 +44,7 @@ export function useMapSurface(
 	opts: MapSurfaceOpts,
 ): { requestUpdate: () => void } {
 	const overlayRef = useRef<DeckOverlayHandle | null>(null);
+	const trailTip = useRef<Layer | undefined>(undefined);
 	const openLocationColor = useSetting("openLocationColor");
 	const importPreviewColor = useSetting("importPreviewColor");
 	const svTrail = useSetting("svTrail");
@@ -65,6 +68,8 @@ export function useMapSurface(
 				onContextMenu: opts.onContextMenu,
 			});
 		const layers = buildSceneLayers(Scene.get(), {
+			trail: Pano.trail,
+			heading: Pano.camera.orientation.heading,
 			markerStyle: opts.prefs.markerStyle,
 			markerOpacity,
 			selectedOpacity,
@@ -82,6 +87,7 @@ export function useMapSurface(
 			freehandPath: opts.freehandPathRef?.current ?? null,
 			polygonVertices: opts.polygonVerticesRef?.current ?? null,
 		});
+		trailTip.current = layers.find((layer) => layer.id === "sv-trail-position");
 		overlay.setProps({
 			layers,
 			onClick,
@@ -127,6 +133,25 @@ export function useMapSurface(
 	});
 
 	useEffect(() => subscribeMany(OVERLAY_REPAINT_EVENTS, scheduleRebuild), []);
+
+	useEffect(() => {
+		const settled = debounce(() => {
+			if (overlayRef.current && trailTip.current) scheduleRebuild();
+		}, 200);
+		const offTrail = Pano.on("trail_changed", () => {
+			settled.cancel();
+			scheduleRebuild();
+		});
+		const offCamera = Pano.on("pov_changed", () => {
+			if (overlayRef.current && trailTip.current) settled.schedule();
+			else settled.cancel();
+		});
+		return () => {
+			offTrail();
+			offCamera();
+			settled.cancel();
+		};
+	}, []);
 
 	const externalOverlay = opts.overlay ?? null;
 

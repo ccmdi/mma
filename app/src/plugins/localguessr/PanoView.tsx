@@ -35,7 +35,7 @@ export function PanoView({
 	useEffect(() => {
 		let cancelled = false;
 		setError(null);
-		pano.resetHistory();
+		pano.clearTrail();
 
 		void (async () => {
 			try {

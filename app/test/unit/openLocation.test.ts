@@ -96,6 +96,8 @@ import { buildSceneLayers, LOCATION_LAYER_ID } from "@/lib/render/buildSceneLaye
 import { CellManager } from "@/lib/render/CellManager";
 
 const SCENE: Parameters<typeof buildSceneLayers>[1] = {
+	trail: [],
+	heading: 0,
 	markerStyle: "pin",
 	markerOpacity: 1,
 	selectedOpacity: 1,
@@ -242,12 +244,16 @@ describe("open location", () => {
 
 	it.each(["circle", "arrow", "pin"] as const)(
 		"the walked position draws as a white %s outlined in the trail color",
-		(markerStyle) => {
+		async (markerStyle) => {
+			await Editor.open(7);
 			Store.patch({ map: { id: "test-map" } as MapMeta });
-			Editor.trail.reset(0, 0, 0);
-			Editor.trail.push(1, 1);
+
 			const tip = buildSceneLayers(new CellManager(), {
 				...SCENE,
+				trail: [
+					{ id: "A", lng: 0, lat: 0 },
+					{ id: "B", lng: 1, lat: 1 },
+				],
 				markerStyle,
 				svTrail: true,
 				svTrailPosition: true,
@@ -259,7 +265,6 @@ describe("open location", () => {
 				lineWidthPixels: 2,
 				lineColor: [1, 2, 3, 255],
 			});
-			Editor.trail.clear();
 		},
 	);
 

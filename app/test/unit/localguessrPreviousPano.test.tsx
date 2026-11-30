@@ -6,7 +6,7 @@ import type { RoundLocation } from "@/plugins/localguessr/game";
 
 const viewer = vi.hoisted(() => ({
 	ready: vi.fn(async () => {}),
-	resetHistory: vi.fn(),
+	clearTrail: vi.fn(),
 	mount: vi.fn(() => vi.fn()),
 	show: vi.fn(async (loc: { panoId: string }) => ({ status: "ok", value: loc.panoId })),
 	preload: vi.fn(async () => {}),
@@ -26,15 +26,15 @@ const round = (panoId: string): RoundLocation => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("LocalGuessr panorama", () => {
-	it("resets viewer history each round while retaining its mount", async () => {
+	it("clears the viewer trail each round while retaining its mount", async () => {
 		const first = round("A");
 		const mounted = await mountAsync(<PanoView round={first} movementMode="moving" />);
-		expect(viewer.resetHistory).toHaveBeenCalledOnce();
+		expect(viewer.clearTrail).toHaveBeenCalledOnce();
 		expect(viewer.show).toHaveBeenLastCalledWith(first, { concealUntilReady: true });
 		await act(async () =>
 			mounted.root.render(<PanoView round={round("X")} movementMode="moving" />),
 		);
-		expect(viewer.resetHistory).toHaveBeenCalledTimes(2);
+		expect(viewer.clearTrail).toHaveBeenCalledTimes(2);
 		expect(viewer.mount).toHaveBeenCalledOnce();
 	});
 	it.each(["moving", "no-move", "nmpz"] as const)("applies %s restrictions", async (mode) => {

@@ -3857,16 +3857,6 @@ export interface Draft {
 declare const Editor: {
     /** Imperative snapshot of the editor state. */
     get: () => Readonly<EditorState>;
-    /** The positions the viewer has walked through since the location opened, [lng, lat]. @unstable */
-    trail: {
-        get: () => [number, number][];
-        /** The heading the viewer settled on at the trail's tip. */
-        heading: () => number;
-        reset: (lng: number, lat: number, heading: number) => void;
-        push: (lng: number, lat: number) => void;
-        face: (heading: number) => void;
-        clear: () => void;
-    };
     /** Reactive slice of the editor state. Select fields or memoized values, as with `Store.use`. */
     use: <T>(selector: (s: EditorState) => T) => T;
     /** Reread the current draft. Superseded reads and errors cannot update the next opening. @unstable */
@@ -4326,8 +4316,6 @@ declare const EVENT_DEFS: {
     "anchor:changed": void;
     /** @unstable */
     "viewport-lock:changed": void;
-    /** @unstable */
-    "trail:changed": void;
     "seen:changed": void;
     "account:changed": void;
     /** @unstable */
@@ -6028,7 +6016,7 @@ export type PanoDestination = string | google.maps.LatLngLiteral;
 /** @unstable */
 export type PanoViewer = Readonly<Pick<Viewer, keyof Viewer>>;
 /** @unstable */
-export type PanoEvent = "pov_changed" | "zoom_changed" | "links_changed" | "status_changed" | "pano_changed" | "loaded";
+export type PanoEvent = "pov_changed" | "zoom_changed" | "links_changed" | "status_changed" | "pano_changed" | "loaded" | "trail_changed";
 /** An independent viewer with its own camera, requests, listeners and mounts. */
 declare class Viewer {
     private readonly container;
@@ -6043,7 +6031,7 @@ declare class Viewer {
     private containerObserver;
     private resizeFrame;
     private lock;
-    private trail;
+    private visits;
     private readonly initialization;
     private readonly loading;
     constructor();
@@ -6061,6 +6049,8 @@ declare class Viewer {
     get position(): Readonly<google.maps.LatLngLiteral> | null;
     /** The roads connected to the current panorama. */
     get links(): readonly Readonly<google.maps.StreetViewLink>[];
+    /** The loaded panoramas visited in order, including the current panorama. */
+    get trail(): readonly Readonly<Pick<Pano, "id" | "lat" | "lng">>[];
     /** The camera's live zoom, viewport limits and stored representation. */
     readonly zoom: {
         /** The zoom reported by the viewer. */
@@ -6147,8 +6137,8 @@ declare class Viewer {
     /** Walk the linked pano closest to the camera heading or its reverse. */
     step: (direction: "forward" | "backward") => boolean;
     /** Forget the panoramas visited before the next navigation. */
-    resetHistory: () => void;
-    /** Return to the previous panorama while preserving the current camera. */
+    clearTrail: () => void;
+    /** Remove the current visit and return to the previous panorama with the camera unchanged. */
     back: () => boolean;
     /** Remember this panorama and camera fields as a return operation for the current mount. */
     remember: (frame?: Partial<LocationPOV>) => (() => boolean) | null;
