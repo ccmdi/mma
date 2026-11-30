@@ -705,19 +705,19 @@ describe("panorama history and remembered views", () => {
 		const { pano } = await freshPano();
 		expect(pano.remember()).toBeNull();
 		pano.jump("A", { heading: 90, pitch: 5, zoom: 2 });
-		const restore = pano.remember(pano.camera.orientation)!;
+		const frame = { ...pano.camera.orientation };
+		const restore = pano.remember(frame)!;
+		frame.heading = 270;
 		pano.jump("B", { heading: 180, pitch: 0, zoom: 3 });
 		expect(restore()).toBe(true);
 		expect(pano.panoId).toBe("A");
 		expect(pano.camera.value).toEqual({ heading: 90, pitch: 5, zoom: 3 });
 	});
-	it("uses functions for relative looks and keeps camera and zoom handles frozen", async () => {
+	it("uses functions for relative looks", async () => {
 		const { pano } = await freshPano();
 		pano.camera.look({ heading: 350, pitch: 80 });
 		pano.camera.look(({ heading, pitch }) => ({ heading: heading + 20, pitch: pitch + 20 }));
 		expect(pano.camera.orientation).toEqual({ heading: 10, pitch: 89 });
-		for (const value of [pano.camera, pano.zoom, pano.camera.value, pano.camera.lock])
-			expect(Object.isFrozen(value)).toBe(true);
 	});
 });
 

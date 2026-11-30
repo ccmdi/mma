@@ -97,7 +97,7 @@ export function clamp(val: number, a: Range | number, b?: number): number {
 export type Update<T> = Partial<T> | ((current: Readonly<T>) => Partial<T>);
 
 /** Partial replacements and transformations applied to values. @api @unstable */
-export const Update = Object.freeze({
+export const Update = {
 	/** Merge an object update or replace a scalar with its updated value. */
 	apply<T>(current: T, update: Update<T>): T {
 		const patch =
@@ -109,7 +109,7 @@ export const Update = Object.freeze({
 			current !== null && typeof current === "object" ? { ...current, ...patch } : patch
 		) as T;
 	},
-});
+} as const;
 
 /** Step `step` places through a non-empty list from `current`, wrapping at both ends.
  *  A `current` that isn't in the list behaves as if it sat just before the first item. */

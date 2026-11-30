@@ -3452,10 +3452,10 @@ export type D = keyof Digits;
 /** A partial replacement or a transformation of the current value. @unstable */
 export type Update<T> = Partial<T> | ((current: Readonly<T>) => Partial<T>);
 /** Partial replacements and transformations applied to values. @api @unstable */
-declare const Update: Readonly<{
+declare const Update: {
     /** Merge an object update or replace a scalar with its updated value. @unstable */
-    apply<T>(current: T, update: Update<T>): T;
-}>;
+    readonly apply: <T>(current: T, update: Update<T>) => T;
+};
 /** @unstable */
 export type RequireNonNull<T> = {
     [P in keyof T]-?: NonNullable<T[P]>;
@@ -4491,48 +4491,48 @@ export interface PersistedStore<T> {
     defaults: T;
 }
 
-declare const modes: Readonly<{
-    moving: Readonly<{
-        move: true;
-        look: true;
-        zoom: true;
-    }>;
-    "no-move": Readonly<{
-        move: false;
-        look: true;
-        zoom: true;
-    }>;
-    nmpz: Readonly<{
-        move: false;
-        look: false;
-        zoom: false;
-    }>;
-}>;
+declare const modes: {
+    readonly moving: {
+        readonly move: true;
+        readonly look: true;
+        readonly zoom: true;
+    };
+    readonly "no-move": {
+        readonly move: false;
+        readonly look: true;
+        readonly zoom: true;
+    };
+    readonly nmpz: {
+        readonly move: false;
+        readonly look: false;
+        readonly zoom: false;
+    };
+};
 /** The movement restrictions applied to a panorama. @unstable */
 export type MovementMode = keyof typeof modes;
 /** Movement permissions shared by panorama controls and input handlers. @api @unstable */
-declare const Movement: Readonly<{
+declare const Movement: {
     /** Read the permissions for a movement mode. @unstable */
-    get: (mode: MovementMode) => Readonly<{
-        move: true;
-        look: true;
-        zoom: true;
-    }> | Readonly<{
-        move: false;
-        look: true;
-        zoom: true;
-    }> | Readonly<{
-        move: false;
-        look: false;
-        zoom: false;
-    }>;
+    readonly get: (mode: MovementMode) => {
+        readonly move: true;
+        readonly look: true;
+        readonly zoom: true;
+    } | {
+        readonly move: false;
+        readonly look: true;
+        readonly zoom: true;
+    } | {
+        readonly move: false;
+        readonly look: false;
+        readonly zoom: false;
+    };
     /** The native navigation options for a movement mode. @unstable */
-    options(mode: MovementMode): {
+    readonly options: (mode: MovementMode) => {
         linksControl: boolean;
         clickToGo: boolean;
         scrollwheel: boolean;
     };
-}>;
+};
 
 /** Prompt for GeoJSON file(s) and add their polygons as selections. */
 declare function loadGeoJSON(): Promise<void>;
@@ -6060,13 +6060,9 @@ declare class Viewer {
     /** The current coordinates, or null before a position loads. */
     get position(): Readonly<google.maps.LatLngLiteral> | null;
     /** The roads connected to the current panorama. */
-    get links(): readonly Readonly<{
-        description: string | null;
-        heading: number | null;
-        pano: string | null;
-    }>[];
+    get links(): readonly Readonly<google.maps.StreetViewLink>[];
     /** The camera's live zoom, viewport limits and stored representation. */
-    readonly zoom: Readonly<{
+    readonly zoom: {
         /** The zoom reported by the viewer. */
         readonly value: number;
         /** The widest zoom supported by the viewport, or negative infinity before it has a size. */
@@ -6080,18 +6076,18 @@ declare class Viewer {
         /** The stored zoom, with zero representing the widest view. */
         readonly stored: number;
         /** Convert a stored zoom to the current viewport's zoom. */
-        from: (stored: number) => number;
+        readonly from: (stored: number) => number;
         /** Set a real zoom or transform the current zoom to the given value. */
-        set: (update: Update<number>) => void | undefined;
+        readonly set: (update: Update<number>) => void | undefined;
         /** Move one zoom level closer. */
-        in: () => void | undefined;
+        readonly in: () => void | undefined;
         /** Move one zoom level wider. */
-        out: () => void | undefined;
+        readonly out: () => void | undefined;
         /** Open the widest view supported by this viewport. */
-        reset: () => void | undefined;
-    }>;
+        readonly reset: () => void | undefined;
+    };
     /** Camera values, composable directions and instant or animated movement. */
-    readonly camera: Readonly<{
+    readonly camera: {
         /** The current heading, pitch and real zoom. */
         readonly value: Readonly<LocationPOV>;
         /** The current heading and pitch without zoom. */
@@ -6099,31 +6095,31 @@ declare class Viewer {
         /** The current camera with its widest zoom stored as zero. */
         readonly stored: Readonly<LocationPOV>;
         /** Apply a partial camera or a transformation immediately. */
-        look: (update: Update<LocationPOV>) => boolean;
+        readonly look: (update: Update<LocationPOV>) => boolean;
         /** Animate toward a partial camera or a transformation of the current camera. */
-        turn: (update: Update<LocationPOV>) => boolean;
+        readonly turn: (update: Update<LocationPOV>) => boolean;
         /** Reserve an instant camera change until newer navigation supersedes it. */
-        reserve: () => (frame: Partial<LocationPOV>) => boolean;
+        readonly reserve: () => (frame: Partial<LocationPOV>) => boolean;
         /** Face north, or look down at the widest zoom when already facing north. */
-        north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        readonly north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
         /** Face the connected road nearest the current heading. */
-        road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        readonly road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
         /** Face the opposite direction. */
-        reverse: ({ heading }: Readonly<LocationPOV>) => {
+        readonly reverse: ({ heading }: Readonly<LocationPOV>) => {
             heading: number;
         };
         /** Face the next connected road clockwise while the camera is still. */
-        next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+        readonly next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
         /** The camera offset held relative to each panorama. */
-        lock: Readonly<{
+        readonly lock: {
             /** The held camera offset, or null while unlocked. */
             readonly value: Readonly<LocationPOV> | null;
             /** Hold the current camera relative to each panorama, or release it. */
-            toggle: () => Promise<boolean>;
+            readonly toggle: () => Promise<boolean>;
             /** Apply the held offset to the current panorama. */
-            apply: () => Promise<void>;
-        }>;
-    }>;
+            readonly apply: () => Promise<void>;
+        };
+    };
     private resolve;
     private get viewer();
     private root;
@@ -6160,8 +6156,8 @@ declare class Viewer {
     jumpAhead: (headingOffset: number) => Promise<boolean>;
     /** Read the current position and stored camera, or null before a position loads. */
     capture: () => PanoCapture | null;
-    /** Freeze the live camera for offscreen rendering; throws before a pano is ready. */
-    snapshot: () => PanoView;
+    /** Copy the live camera for offscreen rendering; throws before a pano is ready. */
+    snapshot: () => Readonly<PanoView>;
     /** The rendered panorama canvas, or null before imagery renders. */
     get canvas(): HTMLCanvasElement | null;
     /** Cover-crop the live imagery, returning null before real imagery renders. */

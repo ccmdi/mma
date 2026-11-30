@@ -110,22 +110,19 @@ class Viewer {
 		return this.native?.getPano() || null;
 	}
 	/** The current coordinates, or null before a position loads. */
-	get position() {
-		const position = this.native?.getPosition()?.toJSON();
-		return position ? Object.freeze(position) : null;
+	get position(): Readonly<google.maps.LatLngLiteral> | null {
+		return this.native?.getPosition()?.toJSON() ?? null;
 	}
 	/** The roads connected to the current panorama. */
-	get links() {
-		return Object.freeze(
-			(this.native?.getLinks() ?? [])
-				.filter((link) => link != null)
-				.map((link) => Object.freeze({ ...link })),
-		);
+	get links(): readonly Readonly<google.maps.StreetViewLink>[] {
+		return (this.native?.getLinks() ?? [])
+			.filter((link) => link != null)
+			.map((link) => ({ ...link }));
 	}
 
 	/** The camera's live zoom, viewport limits and stored representation. */
 	readonly zoom = ((pano: Viewer) =>
-		Object.freeze({
+		({
 			/** The zoom reported by the viewer. */
 			get value(): number {
 				return pano.native?.getZoom() ?? this.min;
@@ -161,24 +158,24 @@ class Viewer {
 			out: () => pano.zoom.set((value) => Math.max(pano.zoom.min, value - 1)),
 			/** Open the widest view supported by this viewport. */
 			reset: () => pano.zoom.set(pano.zoom.min),
-		}))(this);
+		}) as const)(this);
 
 	/** Camera values, composable directions and instant or animated movement. */
 	readonly camera = ((pano: Viewer) =>
-		Object.freeze({
+		({
 			/** The current heading, pitch and real zoom. */
 			get value(): Readonly<LocationPOV> {
 				const { heading = 0, pitch = 0 } = pano.native?.getPov() ?? {};
-				return Object.freeze({ heading, pitch, zoom: pano.zoom.value });
+				return { heading, pitch, zoom: pano.zoom.value };
 			},
 			/** The current heading and pitch without zoom. */
 			get orientation(): Readonly<CameraFrame> {
 				const { heading, pitch } = this.value;
-				return Object.freeze({ heading, pitch });
+				return { heading, pitch };
 			},
 			/** The current camera with its widest zoom stored as zero. */
 			get stored(): Readonly<LocationPOV> {
-				return Object.freeze({ ...this.value, zoom: pano.zoom.stored });
+				return { ...this.value, zoom: pano.zoom.stored };
 			},
 			/** Apply a partial camera or a transformation immediately. */
 			look: (update: Update<LocationPOV>): boolean => {
@@ -235,7 +232,7 @@ class Viewer {
 				return next ? { heading: next.heading ?? 0, pitch: 0 } : current;
 			},
 			/** The camera offset held relative to each panorama. */
-			lock: Object.freeze({
+			lock: {
 				/** The held camera offset, or null while unlocked. */
 				get value() {
 					return pano.lock;
@@ -250,11 +247,11 @@ class Viewer {
 						const current = pano.camera.value;
 						const frame = await pano.frameOf(id);
 						if (!frame) return false;
-						pano.lock = Object.freeze({
+						pano.lock = {
 							heading: normalizeHeading(current.heading - frame.heading),
 							pitch: current.pitch - frame.pitch,
 							zoom: pano.zoom.value,
-						});
+						};
 					}
 					emitEvent("viewport-lock:changed");
 					return pano.lock !== null;
@@ -272,8 +269,8 @@ class Viewer {
 							zoom: pano.lock.zoom,
 						});
 				},
-			}),
-		}))(this);
+			},
+		}) as const)(this);
 
 	private resolve = (view: PanoCapture & Partial<Location>): Promise<string | null> => {
 		const loc = createLocation({
@@ -495,7 +492,7 @@ class Viewer {
 	/** Remember this panorama and camera fields as a return operation for the current mount. */
 	remember = (frame: Partial<LocationPOV> = this.camera.value): (() => boolean) | null => {
 		const id = this.panoId;
-		const saved = Object.freeze({ ...frame });
+		const saved = { ...frame } as const;
 		const mount = this.mounts.at(-1);
 		return id ? () => this.mounts.at(-1) === mount && this.jump(id, saved) : null;
 	};
@@ -527,14 +524,14 @@ class Viewer {
 		return { ...this.camera.stored, ...at, panoId: this.panoId };
 	};
 
-	/** Freeze the live camera for offscreen rendering; throws before a pano is ready. */
-	snapshot = (): PanoView => {
+	/** Copy the live camera for offscreen rendering; throws before a pano is ready. */
+	snapshot = (): Readonly<PanoView> => {
 		const panoId = this.panoId;
 		const camera = this.camera.value;
 		if (!panoId || !Object.values(camera).every(Number.isFinite)) {
 			throw new Error("Street View is not ready");
 		}
-		return Object.freeze({ panoId, ...camera });
+		return { panoId, ...camera };
 	};
 
 	/** The rendered panorama canvas, or null before imagery renders. */

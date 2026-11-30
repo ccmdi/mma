@@ -6951,21 +6951,21 @@ Movement permissions shared by panorama controls and input handlers.
 
 ```ts
 Movement.get(mode: MovementMode):
-  | Readonly<{
-      move: true;
-      look: true;
-      zoom: true;
-    }>
-  | Readonly<{
-      move: false;
-      look: true;
-      zoom: true;
-    }>
-  | Readonly<{
-      move: false;
-      look: false;
-      zoom: false;
-    }>
+  | {
+      readonly move: true;
+      readonly look: true;
+      readonly zoom: true;
+    }
+  | {
+      readonly move: false;
+      readonly look: true;
+      readonly zoom: true;
+    }
+  | {
+      readonly move: false;
+      readonly look: false;
+      readonly zoom: false;
+    }
 ```
 
 Read the permissions for a movement mode.
@@ -7007,23 +7007,23 @@ Return to the previous panorama while preserving the current camera.
 `unstable` · unreleased
 
 ```ts
-Pano.camera: Readonly<{
+Pano.camera: {
   readonly value: Readonly<LocationPOV>;
   readonly orientation: Readonly<CameraFrame>;
   readonly stored: Readonly<LocationPOV>;
-  look: (update: Update<LocationPOV>) => boolean;
-  turn: (update: Update<LocationPOV>) => boolean;
-  reserve: () => (frame: Partial<LocationPOV>) => boolean;
-  north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
-  road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
-  reverse: ({ heading }: Readonly<LocationPOV>) => { heading: number };
-  next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
-  lock: Readonly<{
+  readonly look: (update: Update<LocationPOV>) => boolean;
+  readonly turn: (update: Update<LocationPOV>) => boolean;
+  readonly reserve: () => (frame: Partial<LocationPOV>) => boolean;
+  readonly north: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  readonly road: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  readonly reverse: ({ heading }: Readonly<LocationPOV>) => { heading: number };
+  readonly next: (current: Readonly<LocationPOV>) => Partial<LocationPOV>;
+  readonly lock: {
     readonly value: Readonly<LocationPOV> | null;
-    toggle: () => Promise<boolean>;
-    apply: () => Promise<void>;
-  }>;
-}>
+    readonly toggle: () => Promise<boolean>;
+    readonly apply: () => Promise<void>;
+  };
+}
 ```
 
 Camera values, composable directions and instant or animated movement.
@@ -7146,11 +7146,7 @@ Find the nearest official pano ahead of the camera, turned by the given offset.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.links: readonly Readonly<{
-  description: string | null;
-  heading: number | null;
-  pano: string | null;
-}>[]
+Pano.links: readonly Readonly<google.maps.StreetViewLink>[]
 ```
 
 The roads connected to the current panorama.
@@ -7275,10 +7271,10 @@ Draw a center guide until the returned cleanup is called.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.snapshot(): PanoView
+Pano.snapshot(): Readonly<PanoView>
 ```
 
-Freeze the live camera for offscreen rendering; throws before a pano is ready.
+Copy the live camera for offscreen rendering; throws before a pano is ready.
 
 #### Pano.step
 
@@ -7305,19 +7301,19 @@ Show a message over this viewer for the given duration in milliseconds.
 `unstable` · since v0.12.0
 
 ```ts
-Pano.zoom: Readonly<{
+Pano.zoom: {
   readonly value: number;
   readonly min: number;
   readonly max: number;
   readonly isMin: boolean;
   readonly isMax: boolean;
   readonly stored: number;
-  from: (stored: number) => number;
-  set: (update: Update<number>) => void | undefined;
-  in: () => void | undefined;
-  out: () => void | undefined;
-  reset: () => void | undefined;
-}>
+  readonly from: (stored: number) => number;
+  readonly set: (update: Update<number>) => void | undefined;
+  readonly in: () => void | undefined;
+  readonly out: () => void | undefined;
+  readonly reset: () => void | undefined;
+}
 ```
 
 The camera's live zoom, viewport limits and stored representation.
