@@ -213,7 +213,7 @@ export const Seen = {
 		viewer.jump(entry.panoId ?? { lat: entry.lat, lng: entry.lng }, {
 			heading: entry.heading,
 			pitch: entry.pitch,
-			zoom: entry.zoom,
+			zoom: viewer.zoom.from(entry.zoom),
 		});
 	},
 };

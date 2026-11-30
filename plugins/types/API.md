@@ -7129,7 +7129,7 @@ Pano.jump(
 ): boolean
 ```
 
-Move immediately, overtaking pending shows and reserved camera moves.
+Move immediately using live zoom, overtaking pending shows and reserved camera moves.
 
 #### Pano.jumpAhead
 

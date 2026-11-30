@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	snapshot: vi.fn(),
+	location: null as { heading: number; pitch: number; zoom: number } | null,
+	zoom: { value: 1, isMin: false },
 	render: vi.fn(),
 	toBlob: vi.fn(),
 	download: vi.fn(),
@@ -43,9 +45,23 @@ vi.mock("@/store/settings", () => ({
 vi.mock("@/lib/util/hotkeys", () => ({ useBinding: () => "f" }));
 vi.mock("@/lib/hooks/useHotkey", () => ({ useHotkeyRef: () => ({ current: null }) }));
 vi.mock("@/lib/hooks/usePano", () => {
-	const viewer = { snapshot: mocks.snapshot, jumpAhead: async () => false };
-	return { usePano: () => viewer, usePanoEvent: vi.fn() };
+	const viewer = {
+		snapshot: mocks.snapshot,
+		jumpAhead: async () => false,
+		camera: { orientation: { heading: 0, pitch: 0 } },
+		zoom: mocks.zoom,
+	};
+	return {
+		usePano: () => viewer,
+		usePanoEvent: (_event: string, handler: () => void) => useEffect(handler),
+	};
 });
+vi.mock("@/store/editor", () => ({
+	Editor: {
+		use: (select: (state: { open: { location: typeof mocks.location } }) => unknown) =>
+			select({ open: { location: mocks.location } }),
+	},
+}));
 vi.mock("@/lib/sv/opensv", () => ({ google: { maps: {} } }));
 vi.mock("@/components/primitives/Tooltip", () => ({
 	Tooltip: ({ children }: { children: React.ReactNode }) => children,
@@ -76,6 +92,9 @@ beforeEach(() => {
 	mocks.toast.mockReset();
 	mocks.settings.showScreenshotButton = true;
 	mocks.settings.showFullscreenButton = false;
+	mocks.settings.showReturnToSpawn = false;
+	mocks.location = null;
+	Object.assign(mocks.zoom, { value: 1, isMin: false });
 	container = document.createElement("div");
 	document.body.appendChild(container);
 	root = createRoot(container);
@@ -182,5 +201,23 @@ describe("PanoControls jump buttons", () => {
 		renderControls();
 		expect(jumps()).toHaveLength(2);
 		mocks.settings.showJumpButtons = false;
+	});
+});
+
+describe("return to spawn zoom comparison", () => {
+	it.each([
+		[0, 0.3625700793847084 + 1e-10, true, true],
+		[0, 1.3625700793847084, false, false],
+		[2, 2, false, true],
+		[-1, -1, true, true],
+	])("compares stored %s with live %s", (stored, live, isMin, disabled) => {
+		mocks.settings.showReturnToSpawn = true;
+		mocks.location = { heading: 0, pitch: 0, zoom: stored };
+		Object.assign(mocks.zoom, { value: live, isMin });
+		renderControls();
+		const button = container.querySelector<HTMLButtonElement>(
+			'button[aria-label="Return to spawn (R)"]',
+		)!;
+		expect(button.disabled).toBe(disabled);
 	});
 });

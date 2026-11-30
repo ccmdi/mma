@@ -45,7 +45,6 @@ const resolutions = new Map<string, Promise<string | null>>();
 
 const frames = new Map<string, CameraFrame>();
 const PITCH = range([-89, 89]);
-const ZOOM = range([-3, 4]);
 
 /** An independent viewer with its own camera, requests, listeners and mounts. */
 class Viewer {
@@ -131,17 +130,18 @@ class Viewer {
 			get value(): number {
 				return pano.native?.getZoom() ?? this.min;
 			},
-			/** The widest zoom supported by the viewer. */
+			/** The widest zoom supported by the viewport, or negative infinity before it has a size. */
 			get min(): number {
-				return ZOOM.min;
+				const { clientWidth: width, clientHeight: height } = pano.container;
+				return width > 0 && height > 0 ? 1 - Math.log2(width / height) : -Infinity;
 			},
 			/** The closest zoom supported by the viewer. */
 			get max(): number {
-				return ZOOM.max;
+				return 4;
 			},
 			/** Whether the camera is at its widest zoom. */
 			get isMin(): boolean {
-				return this.value <= this.min;
+				return this.value <= this.min + 1e-6;
 			},
 			/** Whether the camera is at its closest zoom. */
 			get isMax(): boolean {
@@ -156,9 +156,9 @@ class Viewer {
 			/** Set a real zoom or transform the current zoom to the given value. */
 			set: (update: Update<number>) => pano.native?.setZoom(Update.apply(pano.zoom.value, update)),
 			/** Move one zoom level closer. */
-			in: () => pano.zoom.set((value) => (value < 0 ? 0 : Math.min(pano.zoom.max, value + 1))),
+			in: () => pano.zoom.set((value) => Math.min(pano.zoom.max, value + 1)),
 			/** Move one zoom level wider. */
-			out: () => pano.zoom.set((value) => (value <= 0 ? pano.zoom.min : value - 1)),
+			out: () => pano.zoom.set((value) => Math.max(pano.zoom.min, value - 1)),
 			/** Open the widest view supported by this viewport. */
 			reset: () => pano.zoom.set(pano.zoom.min),
 		}))(this);
@@ -400,7 +400,7 @@ class Viewer {
 		});
 	};
 
-	/** Move immediately, overtaking pending shows and reserved camera moves. */
+	/** Move immediately using live zoom, overtaking pending shows and reserved camera moves. */
 	jump = (to: PanoDestination | PanoCapture, frame?: Partial<LocationPOV>): boolean => {
 		if (typeof to !== "string" && "panoId" in to) {
 			frame ??= to;

@@ -245,7 +245,7 @@ function ReturnToSpawnControl({
 		setHasChanged(
 			heading !== location.heading ||
 				pitch !== location.pitch ||
-				pano.zoom.value !== pano.zoom.from(location.zoom),
+				(location.zoom === 0 ? !pano.zoom.isMin : pano.zoom.value !== location.zoom),
 		);
 	};
 	usePanoEvent("pov_changed", checkChanged, [location]);

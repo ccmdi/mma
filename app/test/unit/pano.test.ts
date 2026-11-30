@@ -142,7 +142,12 @@ async function freshPano() {
 	await pano.ready();
 	const host = document.createElement("div");
 	pano.mount(host);
-	return { pano, surface: host.firstElementChild as HTMLElement };
+	const surface = host.firstElementChild as HTMLElement;
+	Object.defineProperties(surface, {
+		clientWidth: { value: 1400, configurable: true },
+		clientHeight: { value: 900, configurable: true },
+	});
+	return { pano, surface };
 }
 
 function addSceneCanvas(surface: HTMLElement): HTMLCanvasElement {
@@ -771,4 +776,32 @@ it("keeps next-link input inert during an active turn", async () => {
 	expect(cancelAnimationFrame).not.toHaveBeenCalled();
 	callbacks.at(-1)!(performance.now() + 1000);
 	expect(pano.camera.orientation.heading).toBe(180);
+});
+
+describe("viewport zoom storage", () => {
+	it.each([
+		[3600, 900],
+		[1800, 900],
+		[1400, 900],
+	])("opens and captures the floor at %sx%s", async (width, height) => {
+		const { pano, surface } = await freshPano();
+		Object.defineProperties(surface, {
+			clientWidth: { value: width, configurable: true },
+			clientHeight: { value: height, configurable: true },
+		});
+		lookup.resolve.mockResolvedValue(resolved("floor"));
+		live().positionState = { lat: 1, lng: 2 };
+		await pano.show({ ...loc("floor"), zoom: 0 });
+		expect(pano.zoom.value).toBe(pano.zoom.min);
+		expect(pano.capture()?.zoom).toBe(0);
+		expect(pano.snapshot().zoom).toBe(pano.zoom.min);
+		pano.zoom.set(pano.zoom.min + 1e-10);
+		expect(pano.capture()?.zoom).toBe(0);
+		pano.zoom.set(pano.zoom.min + 0.25);
+		expect(pano.capture()?.zoom).toBe(pano.zoom.value);
+		await pano.preload({ ...loc("floor"), zoom: 0 });
+		expect(pano.zoom.isMin).toBe(true);
+		await pano.show({ ...loc("floor"), zoom: 2.5 });
+		expect(pano.zoom.value).toBe(2.5);
+	});
 });

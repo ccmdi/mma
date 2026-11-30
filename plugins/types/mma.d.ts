@@ -6069,7 +6069,7 @@ declare class Viewer {
     readonly zoom: Readonly<{
         /** The zoom reported by the viewer. */
         readonly value: number;
-        /** The widest zoom supported by the viewer. */
+        /** The widest zoom supported by the viewport, or negative infinity before it has a size. */
         readonly min: number;
         /** The closest zoom supported by the viewer. */
         readonly max: number;
@@ -6138,7 +6138,7 @@ declare class Viewer {
     private revealWhenReady;
     /** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
     private resize;
-    /** Move immediately, overtaking pending shows and reserved camera moves. */
+    /** Move immediately using live zoom, overtaking pending shows and reserved camera moves. */
     jump: (to: PanoDestination | PanoCapture, frame?: Partial<LocationPOV>) => boolean;
     /** Resolve and show a location, returning its resolved pano id or null for coordinates; overtaken shows are cancelled. */
     show: (loc: PanoCapture & Partial<Location>, { concealUntilReady }?: {
