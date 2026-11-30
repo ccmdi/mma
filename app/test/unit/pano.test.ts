@@ -307,6 +307,18 @@ describe("preloading", () => {
 		await pano.preload(loc("NEXT"));
 		expect(live().setPano.mock.calls).toEqual([["CURRENT"]]);
 	});
+
+	it("warms the next pano at its own zoom, not the zoom the last one was left at", async () => {
+		const { pano } = await freshPano();
+		lookup.resolve
+			.mockResolvedValueOnce(resolved("CURRENT"))
+			.mockResolvedValueOnce(resolved("NEXT"));
+		await pano.show(loc("CURRENT"));
+		pano.zoomIn();
+		await pano.preload({ ...loc("NEXT"), zoom: 2 });
+		expect(live().getPano()).toBe("NEXT");
+		expect(pano.zoom()).toBe(2);
+	});
 });
 
 describe("the camera", () => {

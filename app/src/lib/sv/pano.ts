@@ -282,7 +282,7 @@ class Viewer {
 	preload = async (loc: Location): Promise<void> => {
 		const stage = this.moves.bind((panoId: string | null) => {
 			if (this.container.style.opacity === "0" || !panoId) return;
-			this.move(panoId, { heading: loc.heading, pitch: loc.pitch });
+			this.move(panoId, { ...loc, zoom: zoomScale.display(loc.zoom) });
 		});
 		const [panoId] = await Promise.all([this.resolve(loc).catch(() => null), this.ready()]);
 		stage(panoId);
