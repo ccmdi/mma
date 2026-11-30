@@ -6029,7 +6029,6 @@ declare class Viewer {
     private listeners;
     private readonly mounts;
     private containerObserver;
-    private resizeFrame;
     private lock;
     private visits;
     private readonly initialization;
@@ -6122,7 +6121,6 @@ declare class Viewer {
     on: (event: PanoEvent, fn: () => void) => (() => void);
     private reveal;
     private revealWhenReady;
-    /** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
     private resize;
     /** Move immediately using live zoom, overtaking pending shows and reserved camera moves. */
     jump: (to: PanoDestination | PanoCapture, frame?: Partial<LocationPOV>) => boolean;

@@ -67,7 +67,6 @@ class Viewer {
 	private listeners: google.maps.MapsEventListener[] = [];
 	private readonly mounts: HTMLElement[] = [];
 	private containerObserver: ResizeObserver | null = null;
-	private resizeFrame = 0;
 	private lock: Readonly<LocationPOV> | null = null;
 	private visits: readonly Readonly<Pick<Pano, "id" | "lat" | "lng">>[] = [];
 	private readonly initialization = latest<void>();
@@ -415,14 +414,8 @@ class Viewer {
 		move.addEventListener("abort", off, { once: true });
 	};
 
-	/** The viewer snapshots its container once per trigger, so a mid-layout read needs the next frame's retrigger. */
 	private resize = () => {
-		if (!this.exists) return;
-		google.maps.event.trigger(this.viewer, "resize");
-		cancelAnimationFrame(this.resizeFrame);
-		this.resizeFrame = requestAnimationFrame(() => {
-			if (this.exists) google.maps.event.trigger(this.viewer, "resize");
-		});
+		if (this.exists) google.maps.event.trigger(this.viewer, "resize");
 	};
 
 	/** Move immediately using live zoom, overtaking pending shows and reserved camera moves. */
@@ -803,7 +796,6 @@ class Viewer {
 
 	/** Release the viewer and every listener, making this instance unusable. */
 	dispose = () => {
-		cancelAnimationFrame(this.resizeFrame);
 		this.moves.cancel();
 		this.initialization.cancel();
 		this.clearViewer();
