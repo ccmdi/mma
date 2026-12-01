@@ -1,3 +1,14 @@
+## v0.13.4 - 2026-12-01
+- Street View zooms out as wide as its panel allows, including very wide panels
+- The editor fills the window, without the empty band at the bottom
+- Fixed the map flickering, tiles jumping and markers trailing the map while dragging when Windows animations are turned off
+- Fixed the Street View panorama sometimes opening as a small square when Windows animations are turned off
+- Fixed a brief stutter when the map shows tiles it has already loaded
+- Fixed map overlays stretching for a frame when the map panel resizes
+- Fixed the next panorama sometimes opening at the previous one's zoom
+- Fixed the bottom bar showing over plugin screens like LocalGuessr
+- Fixed a hitch in LocalGuessr when the first round's result appears
+
 ## v0.13.3 - 2026-11-29
 - Improved LocalGuessr HUD, round results and game breakdown
 - LocalGuessr: Z steps back to the previous panorama, V hides the interface while playing
