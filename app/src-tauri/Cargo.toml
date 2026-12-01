@@ -1,6 +1,6 @@
 [package]
 name = "map-making-app"
-version = "0.13.3"
+version = "0.13.4"
 description = "Local map-making.app clone"
 authors = ["ccmdi"]
 license = "MIT"

@@ -6924,13 +6924,13 @@ Wait for the main editor map to be ready.
 
 ### Movement
 
-`unstable` · unreleased
+`unstable` · since v0.13.4
 
 Movement permissions shared by panorama controls and input handlers.
 
 #### Movement.get
 
-`unstable` · unreleased
+`unstable` · since v0.13.4
 
 ```ts
 Movement.get(mode: MovementMode):
@@ -6955,7 +6955,7 @@ Read the permissions for a movement mode.
 
 #### Movement.options
 
-`unstable` · unreleased
+`unstable` · since v0.13.4
 
 ```ts
 Movement.options(mode: MovementMode): {
@@ -9480,13 +9480,13 @@ Force a full selection re-resolve and return the selected IDs.
 
 ### Update
 
-`unstable` · unreleased
+`unstable` · since v0.13.4
 
 Partial replacements and transformations applied to values.
 
 #### Update.apply
 
-`unstable` · unreleased
+`unstable` · since v0.13.4
 
 ```ts
 Update.apply<T>(current: T, update: Update<T>): T
