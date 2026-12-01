@@ -4374,7 +4374,7 @@ body {
 	--editor-column-gap: 1rem;
 	grid-gap: 0.5rem var(--editor-column-gap);
 	grid-template: "header back" min-content "map-embed work-area" 1fr "map-meta work-area" min-content/1fr 1fr;
-	height: calc(100vh - 2rem);
+	height: calc(100vh - 1rem);
 	margin: 0.5rem 1rem;
 	display: grid;
 }
