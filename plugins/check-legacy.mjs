@@ -175,9 +175,20 @@ function exportedTypes(checker, source) {
 				ts.SymbolFlags.Enum)
 		);
 		const arity = asType ? (decl.typeParameters?.length ?? 0) : 0;
+		const keyOf =
+			ts.isTypeAliasDeclaration(decl) &&
+			ts.isTypeOperatorNode(decl.type) &&
+			decl.type.operator === ts.SyntaxKind.KeyOfKeyword;
 		out.push({
 			name: exp.name,
 			unstable: unstable(exp) || unstable(sym),
+			stableKeys: keyOf
+				? checker
+						.getPropertiesOfType(checker.getTypeAtLocation(decl.type.type))
+						.filter((prop) => !unstable(prop))
+						.map((prop) => JSON.stringify(prop.name))
+						.join(" | ") || "never"
+				: null,
 			type: asType
 				? checker.getDeclaredTypeOfSymbol(sym)
 				: checker.getTypeOfSymbolAtLocation(sym, decl),
@@ -305,16 +316,17 @@ export function compareTypes(oldPath, newPath, files) {
 					missing.push(e.name);
 					continue;
 				}
+				const probe = (o, n, path) => {
+					lineOwner.set(lines.length, { name: e.name, path });
+					lines.push(`type _${lines.length} = Assert<${o}, ${n}>;`);
+				};
+				// A `keyof` promises only the keys its object promises, so an `@unstable` key may go.
+				if (e.stableKeys) {
+					probe(e.stableKeys, now.ref("New"), "");
+					continue;
+				}
 				const removed = [];
-				const walk = promiseWalker(
-					checker,
-					sources,
-					(o, n, path) => {
-						lineOwner.set(lines.length, { name: e.name, path });
-						lines.push(`type _${lines.length} = Assert<${o}, ${n}>;`);
-					},
-					(path) => removed.push(path),
-				);
+				const walk = promiseWalker(checker, sources, probe, (path) => removed.push(path));
 				walk(e.type, now.type, e.ref("Old"), now.ref("New"), "");
 				if (removed.length) {
 					// Recorded, then the assignability probe still runs: a member that kept its name
