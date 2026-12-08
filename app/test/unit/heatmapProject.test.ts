@@ -125,10 +125,11 @@ describe("heatmap setup per map", () => {
 		);
 	});
 
-	it("resets to one default layer and no custom gradients, not to the shared setup", async () => {
+	it("resets to one hidden layer and no custom gradients, not to the shared setup", async () => {
 		openMap("a", { pluginData: { heatmap: { gradients: [{ id: "g", stops: [] }] } } });
+		await vi.waitFor(() => expect(drawnIds()).toEqual(["shared"]));
 		heatmap.resetProject();
 		await vi.waitFor(() => expect(ownProject()).toEqual({ layers: [], gradients: [] }));
-		await vi.waitFor(() => expect(drawnIds()).toEqual(["first"]));
+		await vi.waitFor(() => expect(drawnIds()).toEqual([]));
 	});
 });

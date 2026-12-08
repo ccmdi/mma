@@ -75,7 +75,7 @@ function migrateLayer(stored: Partial<HeatmapLayerSettings>): HeatmapLayerSettin
 }
 
 const layersIn = (stored: Partial<HeatmapLayerSettings>[]): HeatmapLayerSettings[] =>
-  stored.length ? stored.map(migrateLayer) : [FIRST_LAYER];
+  stored.length ? stored.map(migrateLayer) : [{ ...FIRST_LAYER, visible: false }];
 
 const gradientsIn = (stored: HeatmapGradient[]): HeatmapGradient[] =>
   stored.map(normalizeGradient);

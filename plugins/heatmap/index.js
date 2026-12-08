@@ -1209,7 +1209,7 @@ function migrateLayer(stored) {
   if (source) layer.source = source;
   return layer;
 }
-var layersIn = (stored) => stored.length ? stored.map(migrateLayer) : [FIRST_LAYER];
+var layersIn = (stored) => stored.length ? stored.map(migrateLayer) : [{ ...FIRST_LAYER, visible: false }];
 var gradientsIn = (stored) => stored.map(normalizeGradient);
 var layers = () => layersIn(project.layers.get());
 var customGradients = () => gradientsIn(project.gradients.get());

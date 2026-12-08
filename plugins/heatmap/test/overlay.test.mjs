@@ -60,7 +60,7 @@ globalThis.MMA = {
 	registerPlugin: (p) => {
 		plugin = p;
 	},
-	pluginSetting: (_id, _key, fallback) => setting(fallback),
+	pluginSetting: (_id, key, fallback) => setting(key === "layers" ? [{ visible: true }] : fallback),
 	Scene: {
 		positions: () => ({ ids: [1], positions: [2, 1] }),
 		selected: () => new Set(),
