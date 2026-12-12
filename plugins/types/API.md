@@ -1254,16 +1254,6 @@ Editor.close(): void
 
 Close the open location and return to the pane it was opened from.
 
-#### Editor.closeDuplicates
-
-`unstable` · since v0.12.0
-
-```ts
-Editor.closeDuplicates(): void
-```
-
-Close the duplicate-resolution panel and return to the overview.
-
 #### Editor.closePlugin
 
 `stable` · since v0.12.0
@@ -1306,8 +1296,8 @@ Editor.open(
 ```
 
 Open a location in the editor. With `checkDuplicates`, opening a spot with 2+ locations
-within 2m opens the duplicate-resolution panel instead. A later opening or closing
-supersedes one still loading.
+within 2m opens the duplicates pane instead. A later opening or closing supersedes one
+still loading.
 
 #### Editor.openDuplicate
 
@@ -1317,7 +1307,7 @@ supersedes one still loading.
 Editor.openDuplicate(loc: Location): Promise<void>
 ```
 
-Open one location from the duplicate-resolution panel in the editor.
+Open one of the duplicates pane's locations; closing it returns to the pane.
 
 #### Editor.openFrom
 
@@ -1352,6 +1342,16 @@ Editor.openPlugin(pluginId: string): void
 
 Open a plugin's sidebar (switches the editor pane to "plugin").
 
+#### Editor.point
+
+`unstable` · unreleased
+
+```ts
+Editor.point(id: number | null): void
+```
+
+Point at one of the duplicates pane's locations on the map, or at none.
+
 #### Editor.preview
 
 `unstable` · since v0.12.0
@@ -1373,16 +1373,6 @@ Editor.refresh(): Promise<void>
 
 Reread the current draft. Superseded reads and errors cannot update the next opening.
 
-#### Editor.removeDuplicate
-
-`unstable` · since v0.12.0
-
-```ts
-Editor.removeDuplicate(id: number): void
-```
-
-Drop a location from the duplicate-resolution panel (does not delete it).
-
 #### Editor.resolve
 
 `stable` · since v0.12.0
@@ -1401,8 +1391,9 @@ Resolve a `MaybeLocation` (id or object) into a full `Location`, or null if not 
 Editor.setArea(area: WorkArea): void
 ```
 
-Transition the editor pane, enforcing state invariants:
-leaving "location" closes the open location, leaving "plugin" clears the plugin id.
+Transition the editor pane, enforcing state invariants: leaving "location" closes the
+open location, leaving "plugin" clears the plugin id, and any pane but a location drops
+the duplicates pane it would return to.
 
 #### Editor.use
 
@@ -1880,18 +1871,6 @@ checkoutCommit(commitId: string): Promise<void>
 **Deprecated in v0.12.0.** Use `MMA.Commit.checkout`.
 
 Restore a previous commit as a new revert commit and refresh the view. Clears undo/redo.
-
-### closeDuplicates
-
-`unstable` · `deprecated` · since v0.4.0
-
-```ts
-closeDuplicates(): void
-```
-
-**Deprecated in v0.12.0.** Use `MMA.Editor.closeDuplicates`.
-
-Close the duplicate-resolution panel and return to the overview.
 
 ### closeLocation
 
@@ -2633,7 +2612,7 @@ openDuplicateLocation(loc: Location): Promise<void>
 
 **Deprecated in v0.12.0.** Use `MMA.Editor.openDuplicate`.
 
-Open one location from the duplicate-resolution panel in the editor.
+Open one of the duplicates pane's locations; closing it returns to the pane.
 
 ### openLocation
 
@@ -2649,8 +2628,8 @@ openLocation(
 **Deprecated in v0.12.0.** Use `MMA.Editor.open`.
 
 Open a location in the editor. With `checkDuplicates`, opening a spot with 2+ locations
-within 2m opens the duplicate-resolution panel instead. A later opening or closing
-supersedes one still loading.
+within 2m opens the duplicates pane instead. A later opening or closing supersedes one
+still loading.
 
 ### openMap
 
@@ -2839,18 +2818,6 @@ reloadMapList(): Promise<void>
 **Deprecated in v0.12.0.** Use `MMA.Maps.reload`.
 
 Refresh the map list from disk.
-
-### removeDuplicate
-
-`unstable` · `deprecated` · since v0.4.0
-
-```ts
-removeDuplicate(id: number): void
-```
-
-**Deprecated in v0.12.0.** Use `MMA.Editor.removeDuplicate`.
-
-Drop a location from the duplicate-resolution panel (does not delete it).
 
 ### removeLocations
 
@@ -3063,8 +3030,9 @@ setWorkArea(area: WorkArea): void
 
 **Deprecated in v0.12.0.** Use `MMA.Editor.setArea`.
 
-Transition the editor pane, enforcing state invariants:
-leaving "location" closes the open location, leaving "plugin" clears the plugin id.
+Transition the editor pane, enforcing state invariants: leaving "location" closes the
+open location, leaving "plugin" clears the plugin id, and any pane but a location drops
+the duplicates pane it would return to.
 
 ### tagIdsToNames
 

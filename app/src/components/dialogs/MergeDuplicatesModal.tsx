@@ -1,4 +1,3 @@
-import { useState, useCallback } from "react";
 import { Store } from "@/store/store";
 import { Location } from "@/store/location";
 import { Edit } from "@/store/edit";
@@ -10,10 +9,11 @@ import {
 } from "@/components/primitives/Dialog";
 import { EmptyState } from "@/components/primitives/EmptyState";
 import { Notice } from "@/components/primitives/Hint";
+import { Spinner } from "@/components/primitives/Spinner";
 import { toast } from "@/lib/util/toast";
-import { fmt, formatDistance } from "@/lib/util/format";
-import { log } from "@/lib/util/log";
-import { useAsync } from "@/lib/hooks/useAsync";
+import { errText, fmt, formatDistance } from "@/lib/util/format";
+import { useAsyncSticky } from "@/lib/hooks/useAsync";
+import { useJob } from "@/lib/hooks/useJob";
 import { t } from "@/lib/i18n";
 
 interface Props extends DialogProps {
@@ -26,57 +26,53 @@ interface Preview {
 	largest: number;
 }
 
+function summarize(groups: number[][]): Preview {
+	const total = groups.reduce((n, g) => n + g.length, 0);
+	const largest = groups.reduce((m, g) => Math.max(m, g.length), 0);
+	return { groups: groups.length, mergedAway: total - groups.length, largest };
+}
+
 export function MergeDuplicatesModal({ open, onOpenChange, distance }: Props) {
-	const [merging, setMerging] = useState(false);
-
-	const found = useAsync<Preview | null>(async () => {
-		if (!open) return null;
-		const groups = await Location.duplicateGroups(distance);
-		const total = groups.reduce((n, g) => n + g.length, 0);
-		const largest = groups.reduce((m, g) => Math.max(m, g.length), 0);
-		return { groups: groups.length, mergedAway: total - groups.length, largest };
-	}, [open, distance]);
+	const version = Store.use((s) => s.version);
+	const found = useAsyncSticky(
+		async () => summarize(await Location.duplicateGroups(distance)),
+		[distance, version],
+	);
 	const preview = found.ok();
+	const merge = useJob<Preview>();
 
-	const handleMerge = useCallback(async () => {
-		setMerging(true);
-		try {
-			await Edit.work(
-				{ type: "Everything" },
-				{
-					kind: "merge",
-					groups: await Location.duplicateGroups(distance),
-					score: Store.get().map?.settings.duplicateScore ?? null,
-				},
-			);
-			toast(
-				t("Merged {merged} duplicates into {groups} locations", {
-					merged: fmt.format(preview?.mergedAway ?? 0),
-					groups: fmt.format(preview?.groups ?? 0),
-				}),
-			);
-			onOpenChange(false);
-		} catch (e) {
-			log.error("[merge] failed:", e);
-		} finally {
-			setMerging(false);
-		}
-	}, [distance, preview, onOpenChange]);
-
-	const nothing = preview != null && preview.groups === 0;
-
-	if (found.status === "loading") return null;
+	const handleMerge = async () => {
+		const merged = (
+			await merge.run(async () => {
+				const groups = await Location.duplicateGroups(distance);
+				await Edit.work(
+					{ type: "Everything" },
+					{ kind: "merge", groups, score: Store.get().map?.settings.duplicateScore ?? null },
+				);
+				return summarize(groups);
+			})
+		).ok();
+		if (!merged) return;
+		toast(
+			t("Merged {merged} duplicates into {groups} locations", {
+				merged: fmt.format(merged.mergedAway),
+				groups: fmt.format(merged.groups),
+			}),
+		);
+		onOpenChange(false);
+	};
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent title={t("Merge duplicates")}>
+				{found.status === "loading" && <Spinner />}
 				{found.status === "error" && (
 					<>
-						<Notice tone="error">{found.error.message}</Notice>
+						<Notice tone="error">{errText(found.error)}</Notice>
 						<DialogActions cancel={{ label: t("Close") }} />
 					</>
 				)}
-				{nothing && (
+				{preview?.groups === 0 && (
 					<>
 						<EmptyState>
 							{t("No duplicate groups within {distance}.", { distance: formatDistance(distance) })}
@@ -101,11 +97,12 @@ export function MergeDuplicatesModal({ open, onOpenChange, distance }: Props) {
 							)}{" "}
 							{t("Largest group: {n}.", { n: preview.largest })}
 						</p>
+						{merge.status === "error" && <Notice tone="error">{errText(merge.error)}</Notice>}
 						<DialogActions
 							cancel
 							primary={{
-								label: merging ? t("Merging...") : t("Merge"),
-								disabled: merging,
+								label: merge.status === "loading" ? t("Merging...") : t("Merge"),
+								disabled: merge.status === "loading",
 								onClick: () => void handleMerge(),
 							}}
 						/>

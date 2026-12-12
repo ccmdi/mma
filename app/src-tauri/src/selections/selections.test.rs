@@ -3686,6 +3686,43 @@ fn prune_and_merge_keep_the_same_survivor() {
     assert_eq!(kept, merged.id);
 }
 
+// The duplicates pane marks the location a merge keeps; it reads the same rule merge uses.
+#[test]
+fn the_duplicate_ranking_puts_the_location_a_merge_keeps_first() {
+    let mut newer = loc(1, 0.00000, 0.0);
+    newer.tags = tag_ids([1]);
+    newer.created_at = 2021;
+    let mut older = loc(2, 0.00001, 0.0);
+    older.tags = tag_ids([2]);
+    older.created_at = 2019;
+    let mut best = loc(3, 0.00002, 0.0);
+    best.tags = tag_ids([1, 2, 3]);
+    let group = vec![newer, older, best];
+
+    let fx = Fx::adds(group.clone());
+    let ranked = fx.view().all().duplicate_ranking(&default_score());
+    let merged = merge_group(FieldRegistry::builtins(), &group, &default_score());
+
+    assert_eq!(
+        ranked,
+        vec![
+            Scored {
+                id: Id::new(3),
+                score: Some(3.0)
+            },
+            Scored {
+                id: Id::new(2),
+                score: Some(1.0)
+            },
+            Scored {
+                id: Id::new(1),
+                score: Some(1.0)
+            },
+        ]
+    );
+    assert_eq!(ranked[0].id, merged.id);
+}
+
 #[test]
 fn pinned_needs_the_pano_id_as_well_as_the_flag() {
     let fx = Fx::adds(vec![

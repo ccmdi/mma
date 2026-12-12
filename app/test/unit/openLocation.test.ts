@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const h = vi.hoisted(() => ({
 	nearby: [] as { id: number }[],
+	nearbyHeld: Promise.resolve() as Promise<void>,
 	held: new Map<number, Promise<void>>(),
 	dropped: [] as string[],
 	reads: [] as number[],
@@ -56,6 +57,7 @@ vi.mock("@/lib/commands", async () => ({
 			async (target: unknown, selector: { type: string; locations?: number[] }) => {
 				h.readTargets.push(target);
 				if (selector.type === "Nearby") {
+					await h.nearbyHeld;
 					return { kind: "locations", locations: { kind: "inline", locations: h.nearby } };
 				}
 				const ids = selector.locations ?? [];
@@ -134,6 +136,7 @@ const SCENE: Parameters<typeof buildSceneLayers>[1] = {
 beforeEach(() => {
 	Editor.close();
 	h.nearby = [];
+	h.nearbyHeld = Promise.resolve();
 	h.held.clear();
 	h.dropped = [];
 	h.reads = [];
@@ -326,6 +329,23 @@ describe("open location", () => {
 		Editor.setArea("overview");
 		unsub();
 		expect(seen).toEqual([9, null]);
+	});
+
+	it("a pane reread that lands after a location opened from the pane leaves that location open", async () => {
+		h.nearby = [{ id: 7 }, { id: 8 }];
+		await Editor.open(7);
+		let release!: () => void;
+		h.nearbyHeld = new Promise((resolve) => (release = resolve));
+		emit("store:change", { version: 1, patch: [], added: [], updated: [8], removed: [] });
+		await Editor.openDuplicate({ id: 8, lat: 0, lng: 0, tags: [] } as unknown as Location);
+		const dropped = h.dropped.length;
+		h.nearby = [{ id: 7 }];
+		release();
+		await vi.waitUntil(() => h.dropped.length > dropped);
+
+		expect(Editor.get().open?.id).toBe(8);
+		expect(Editor.get().workArea).toBe("location");
+		Editor.setArea("overview");
 	});
 
 	it("emits open:change exactly once per close, and not when nothing was open", async () => {

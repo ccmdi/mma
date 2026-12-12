@@ -447,6 +447,8 @@ export type Answer =
 { kind: "bounds"; bounds: [number, number, number, number] | null } | 
 /**  The ids of each group of nearby locations. */
 { kind: "duplicateGroups"; groups: number[][] } | 
+/**  The locations best first, each with its score: a merge keeps the first. */
+{ kind: "duplicateRanking"; ranked: Scored[] } | 
 /**  Per input coordinate, whether a matched location lies near it. */
 { kind: "nearAny"; values: boolean[] } | 
 /**  Per given location, whether the map already holds it. */
@@ -490,6 +492,11 @@ export type Ask =
 { kind: "bounds" } | 
 /**  Groups of locations within `distance` metres of each other, two or more per group. */
 { kind: "duplicateGroups"; distance: number } | 
+/**
+ *  Them ranked the way a merge picks the one it keeps, best first, under the duplicate
+ *  preference `score` (the built-in one when null).
+ */
+{ kind: "duplicateRanking"; score: string | null } | 
 /**  Per input coordinate, whether any selected location lies within `radiusM` metres. */
 { kind: "nearAny"; lats: number[]; lngs: number[]; radiusM: number } | 
 /**  Per given location, whether a selected one is it: same pano, else same exact coordinates. */
@@ -1741,6 +1748,12 @@ export type SavedSelectionInfo = {
  *  explicit `[south, west, north, east]` rectangle.
  */
 export type ScoreBounds = string | [number, number, number, number];
+
+/**  A location and its duplicate score, `null` where the score cannot rate it. */
+export type Scored = {
+	id: number,
+	score: number | null,
+};
 
 /**
  *  The full SingleImageSearch request surface. Every optional field defaults to what

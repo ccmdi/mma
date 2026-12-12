@@ -372,7 +372,7 @@ export function MapEditor() {
 						)}
 						<MapOverview hidden={workArea !== "overview"} />
 						{workArea === "location" && <LocationPreview />}
-						{workArea === "duplicates" && <SameLocation />}
+						<SameLocation />
 						{workArea === "import" && <ImportSidebar />}
 						{workArea === "diff" && <DiffSidebar />}
 						<PluginSidebarHost />

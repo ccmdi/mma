@@ -1,11 +1,11 @@
 import { Store } from "./store";
 import { Query } from "./query";
 import type { Location } from "@/bindings.gen";
-import type { LatLng, MaybeLocation, WorkArea, Patch } from "@/types";
+import type { LatLng, MaybeLocation, WorkArea, Patch, Selector } from "@/types";
 import { locId } from "@/types";
 import { Layer } from "./layer";
 import { log } from "@/lib/util/log";
-import { subscribe, emit as emitEvent, track, useEventValue } from "@/lib/events";
+import { subscribe, emit as emitEvent, track, useEventValue, changedLocations } from "@/lib/events";
 import { trace } from "@/lib/util/debug";
 import { Import } from "./import";
 import { latest } from "@/lib/util/latest";
@@ -31,8 +31,11 @@ export interface Opening {
 export interface EditorState {
 	/** The location open in the editor, or null. */
 	open: Opening | null;
-	/** @unstable */
+	/** The duplicates pane's locations as last read, held while the pane or a location opened
+	 *  from it shows; empty otherwise. @unstable */
 	duplicateLocations: Location[];
+	/** The id of the duplicates pane's location pointed at on the map, or null. @unstable */
+	pointed: number | null;
 	/** @unstable */
 	workArea: WorkArea;
 	/** @unstable */
@@ -42,13 +45,34 @@ export interface EditorState {
 let state: EditorState = {
 	open: null,
 	duplicateLocations: [],
+	pointed: null,
 	workArea: "overview",
 	activePluginId: null,
 };
 
+/** A selector the duplicates pane lists, and what it matched when last read. */
+interface Pane {
+	at: Selector;
+	locations: Location[];
+}
+
+/** The held pane. Only `hold` writes it, together with `state.duplicateLocations`. */
+let pane: Pane | null = null;
+
 function update(next: Partial<EditorState>): void {
 	state = { ...state, ...next };
 	emitEvent("editor:changed");
+}
+
+function hold(next: Pane | null): void {
+	pane = next;
+	const locations = next?.locations ?? [];
+	const pointed = locations.some((l) => l.id === state.pointed) ? state.pointed : null;
+	update({ duplicateLocations: locations, pointed });
+}
+
+function fallbackArea(): WorkArea {
+	return state.activePluginId ? "plugin" : "overview";
 }
 
 const refreshes = latest<{ open: Opening; location: Location | null }>({
@@ -61,23 +85,30 @@ const refreshes = latest<{ open: Opening; location: Location | null }>({
 	failed: (error) => log.error("[editor] draft read failed:", error),
 });
 const enrichments = new WeakMap<Layer, ReturnType<typeof latest>>();
-type Opened = { kind: "opening"; opening: Opening } | { kind: "duplicates"; locations: Location[] };
+type Opened = { kind: "opening"; opening: Opening; from?: Pane } | ({ kind: "duplicates" } & Pane);
 
-const openings = latest<Opened | null>({
-	publish: (result) => {
+const shown = {
+	publish: (result: Opened | null) => {
 		if (result?.kind === "duplicates") {
-			update({ duplicateLocations: result.locations, workArea: "duplicates" });
+			const held = result.locations.length > 0;
+			hold(held ? result : null);
+			update({ workArea: held ? "duplicates" : fallbackArea() });
 			setOpen(null);
-		} else if (result) setOpen(result.opening, "location");
+		} else if (result) {
+			hold(result.from ?? null);
+			setOpen(result.opening, "location");
+		}
 	},
-	discard: (result) =>
+	discard: (result: Opened | null) =>
 		result?.kind === "opening"
 			? result.opening.layer
 					.close()
 					.catch((error) => log.error("[editor] layer close failed:", error))
 			: undefined,
-	failed: (error) => log.error("[editor] open failed:", error),
-});
+	failed: (error: Error) => log.error("[editor] open failed:", error),
+};
+const openings = latest<Opened | null>(shown);
+const rereads = latest<Opened>({ ...shown, owner: () => state.open ?? pane });
 
 type DraftPatch = Omit<Patch<Location>, "id">;
 
@@ -175,15 +206,27 @@ async function opening(
 	};
 }
 
-/** A map location's opening, or the duplicate-resolution panel when 2+ locations stand within 2m of it. */
+/** A map location's opening, or the duplicates pane when 2+ locations stand within 2m of it. */
 async function spot(loc: Location): Promise<Opened> {
-	const nearby = await Query.read(
-		{ type: "Nearby", selection: null, lat: loc.lat, lng: loc.lng, radiusM: 2.0 },
-		{ kind: "locations" },
-	);
-	return nearby.length >= 2
-		? { kind: "duplicates", locations: nearby }
+	const at: Selector = {
+		type: "Nearby",
+		selection: null,
+		lat: loc.lat,
+		lng: loc.lng,
+		radiusM: 2.0,
+	};
+	const locations = await Query.read(at, { kind: "locations" });
+	return locations.length >= 2
+		? { kind: "duplicates", at, locations }
 		: opening(loc.id, loc, "map");
+}
+
+async function reread(at: Selector): Promise<Opened> {
+	const locations = await Query.read(at, { kind: "locations" });
+	const [left] = locations;
+	return locations.length === 1
+		? opening(left.id, left, "map")
+		: { kind: "duplicates", at, locations };
 }
 
 /** Prepare a copy while keeping the import or seen record unchanged. */
@@ -279,8 +322,8 @@ export const Editor = {
 			: m;
 	},
 	/** Open a location in the editor. With `checkDuplicates`, opening a spot with 2+ locations
-	 *  within 2m opens the duplicate-resolution panel instead. A later opening or closing
-	 *  supersedes one still loading. */
+	 *  within 2m opens the duplicates pane instead. A later opening or closing supersedes one
+	 *  still loading. */
 	open: async (target: MaybeLocation, checkDuplicates = true) => {
 		const t = trace("open");
 		await openings.replace(async () => {
@@ -304,34 +347,30 @@ export const Editor = {
 	close: () => {
 		openings.cancel();
 		const preview = state.open && state.open.origin !== "map" ? state.open.origin : null;
+		const at = pane?.at;
 		setOpen(null);
-		const fallback = state.activePluginId ? "plugin" : "overview";
-		update(
-			preview
-				? { workArea: preview === "import" ? "import" : fallback }
-				: { duplicateLocations: [], workArea: fallback },
-		);
+		if (preview) return update({ workArea: preview === "import" ? "import" : fallbackArea() });
+		update({ workArea: at ? "duplicates" : fallbackArea() });
+		if (at) void rereads.replace(() => reread(at));
 	},
-	/** Open one location from the duplicate-resolution panel in the editor. @unstable */
+	/** Open one of the duplicates pane's locations; closing it returns to the pane. @unstable */
 	openDuplicate: async (loc: Location): Promise<void> => {
-		await openings.replace(() => opening(loc.id, loc, "map"));
+		const from = pane ?? undefined;
+		await openings.replace(async () => ({ ...(await opening(loc.id, loc, "map")), from }));
 	},
-	/** Drop a location from the duplicate-resolution panel (does not delete it). @unstable */
-	removeDuplicate: (id: number) => {
-		update({ duplicateLocations: state.duplicateLocations.filter((l) => l.id !== id) });
+	/** Point at one of the duplicates pane's locations on the map, or at none. @unstable */
+	point: (id: number | null) => {
+		if (state.pointed !== id) update({ pointed: id });
 	},
-	/** Close the duplicate-resolution panel and return to the overview. @unstable */
-	closeDuplicates: () => {
-		update({ duplicateLocations: [] });
-		Editor.setArea("overview");
-	},
-	/** Transition the editor pane, enforcing state invariants:
-	 *  leaving "location" closes the open location, leaving "plugin" clears the plugin id. @unstable */
+	/** Transition the editor pane, enforcing state invariants: leaving "location" closes the
+	 *  open location, leaving "plugin" clears the plugin id, and any pane but a location drops
+	 *  the duplicates pane it would return to. @unstable */
 	setArea: (area: WorkArea) => {
 		if (area !== "location") openings.cancel();
 		update({ workArea: area });
 		if (area !== "location") setOpen(null);
 		if (area !== "plugin") update({ activePluginId: null });
+		if (area !== "location" && area !== "duplicates") hold(null);
 	},
 	/** Open a plugin's sidebar (switches the editor pane to "plugin"). */
 	openPlugin: (pluginId: string) => {
@@ -344,8 +383,12 @@ export const Editor = {
 	},
 };
 
-subscribe("store:change", ({ added, updated, removed, patch }) => {
+subscribe("store:change", (change) => {
+	const { added, updated, removed, patch } = change;
 	const open = state.open;
+	const at = pane?.at;
+	if (at && state.workArea === "duplicates" && changedLocations(change))
+		void rereads.replace(() => reread(at));
 	if (!open) return;
 	if (open.origin === "map" && removed.includes(open.id)) Editor.close();
 	else if (touches(patch, "/writingLayers") || added.includes(open.id) || updated.includes(open.id))

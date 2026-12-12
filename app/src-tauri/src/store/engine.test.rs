@@ -9236,6 +9236,61 @@ fn merge_arbitrary_groups_is_one_undoable_write() {
 }
 
 #[test]
+fn a_duplicate_ranking_read_ranks_under_the_score_it_is_given() {
+    let mut store = setup_store_with(&[loc(1, 0.0, 0.0), loc(2, 0.0, 0.0), loc(3, 9.0, 9.0)]);
+    let nearby = Selector::Locations {
+        locations: loc_ids([1, 2]),
+        name: None,
+    };
+    let answer = store
+        .at(&Target::Map { id: None })
+        .read(
+            &nearby,
+            &Ask::DuplicateRanking {
+                score: Some("id".into()),
+            },
+        )
+        .unwrap();
+    let Answer::DuplicateRanking { ranked } = answer else {
+        panic!("answered another question");
+    };
+    let ids: Vec<_> = ranked.iter().map(|scored| scored.id).collect();
+    assert_eq!(ids, loc_ids([2, 1]));
+    assert!(store
+        .at(&Target::Map { id: None })
+        .read(
+            &nearby,
+            &Ask::DuplicateRanking {
+                score: Some("id +".into()),
+            },
+        )
+        .is_err());
+}
+
+// The duplicates pane keeps a chosen location by naming it in the score.
+#[test]
+fn a_score_naming_one_location_keeps_it_over_a_better_scored_one() {
+    let mut store = setup_store_with(&[
+        loc_with_tags(1, 0.0, 0.0, vec![10, 20]),
+        loc_with_tags(2, 0.0, 0.0, vec![]),
+    ]);
+    seed_tag_records(&mut store, [10, 20]);
+    store
+        .at(&Target::Map { id: None })
+        .scope(&Selector::Everything)
+        .write(Work::Sets(SetOp::Merge {
+            groups: vec![vec![Id::new(1), Id::new(2)]],
+            score: Some("id == 2".into()),
+        }))
+        .now();
+    assert!(store.get_loc_by_id(Id::new(1)).is_none());
+    assert_eq!(
+        store.get_loc_by_id(Id::new(2)).unwrap().tags,
+        tag_ids([10, 20])
+    );
+}
+
+#[test]
 fn merge_groups_respects_scope_and_ignores_missing_members() {
     let mut store = setup_store_with(&[loc(1, 0.0, 0.0), loc(2, 1.0, 1.0), loc(3, 2.0, 2.0)]);
     let selector = Selector::Locations {

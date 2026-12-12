@@ -1170,6 +1170,11 @@ type Answer =
     kind: "duplicateGroups";
     groups: number[][];
 } | 
+/**  The locations best first, each with its score: a merge keeps the first. */
+{
+    kind: "duplicateRanking";
+    ranked: Scored[];
+} | 
 /**  Per input coordinate, whether a matched location lies near it. */
 {
     kind: "nearAny";
@@ -1245,6 +1250,14 @@ type Ask =
 {
     kind: "duplicateGroups";
     distance: number;
+} | 
+/**
+ *  Them ranked the way a merge picks the one it keeps, best first, under the duplicate
+ *  preference `score` (the built-in one when null).
+ */
+{
+    kind: "duplicateRanking";
+    score: string | null;
 } | 
 /**  Per input coordinate, whether any selected location lies within `radiusM` metres. */
 {
@@ -2707,6 +2720,11 @@ type SavedSelectionInfo = {
  *  explicit `[south, west, north, east]` rectangle.
  */
 type ScoreBounds = string | [number, number, number, number];
+/**  A location and its duplicate score, `null` where the score cannot rate it. */
+type Scored = {
+    id: number;
+    score: number | null;
+};
 /**
  *  The full SingleImageSearch request surface. Every optional field defaults to what
  *  Google Maps sends for `getPanorama({location, radius})`.
@@ -3806,6 +3824,11 @@ declare class Layer {
     }, {
         kind: A["kind"];
     }>> | ReadResult<Extract<{
+        kind: "duplicateRanking";
+        ranked: Scored[];
+    }, {
+        kind: A["kind"];
+    }>> | ReadResult<Extract<{
         kind: "nearAny";
         values: boolean[];
     }, {
@@ -3841,8 +3864,11 @@ export interface Opening {
 export interface EditorState {
     /** The location open in the editor, or null. */
     open: Opening | null;
-    /** @unstable */
+    /** The duplicates pane's locations as last read, held while the pane or a location opened
+     *  from it shows; empty otherwise. @unstable */
     duplicateLocations: Location[];
+    /** The id of the duplicates pane's location pointed at on the map, or null. @unstable */
+    pointed: number | null;
     /** @unstable */
     workArea: WorkArea;
     /** @unstable */
@@ -3881,22 +3907,21 @@ declare const Editor: {
     /** Resolve a `MaybeLocation` (id or object) into a full `Location`, or null if not found. */
     resolve: (m: MaybeLocation) => Promise<Location | null>;
     /** Open a location in the editor. With `checkDuplicates`, opening a spot with 2+ locations
-     *  within 2m opens the duplicate-resolution panel instead. A later opening or closing
-     *  supersedes one still loading. */
+     *  within 2m opens the duplicates pane instead. A later opening or closing supersedes one
+     *  still loading. */
     open: (target: MaybeLocation, checkDuplicates?: boolean) => Promise<void>;
     /** Open the location `work` resolves to, as `open` does, unless another opening or a close
      *  starts first: `work`'s signal then aborts and nothing opens. @unstable */
     openFrom: (work: (signal: AbortSignal) => Promise<Location | null>) => Promise<void>;
     /** Close the open location and return to the pane it was opened from. */
     close: () => void;
-    /** Open one location from the duplicate-resolution panel in the editor. @unstable */
+    /** Open one of the duplicates pane's locations; closing it returns to the pane. @unstable */
     openDuplicate: (loc: Location) => Promise<void>;
-    /** Drop a location from the duplicate-resolution panel (does not delete it). @unstable */
-    removeDuplicate: (id: number) => void;
-    /** Close the duplicate-resolution panel and return to the overview. @unstable */
-    closeDuplicates: () => void;
-    /** Transition the editor pane, enforcing state invariants:
-     *  leaving "location" closes the open location, leaving "plugin" clears the plugin id. @unstable */
+    /** Point at one of the duplicates pane's locations on the map, or at none. @unstable */
+    point: (id: number | null) => void;
+    /** Transition the editor pane, enforcing state invariants: leaving "location" closes the
+     *  open location, leaving "plugin" clears the plugin id, and any pane but a location drops
+     *  the duplicates pane it would return to. @unstable */
     setArea: (area: WorkArea) => void;
     /** Open a plugin's sidebar (switches the editor pane to "plugin"). */
     openPlugin: (pluginId: string) => void;
@@ -5935,10 +5960,6 @@ declare const openLocation: typeof Editor.open;
 declare const closeLocation: typeof Editor.close;
 /** @deprecated v0.12.0. Use `MMA.Editor.openDuplicate`. @api @unstable */
 declare const openDuplicateLocation: typeof Editor.openDuplicate;
-/** @deprecated v0.12.0. Use `MMA.Editor.removeDuplicate`. @api @unstable */
-declare const removeDuplicate: typeof Editor.removeDuplicate;
-/** @deprecated v0.12.0. Use `MMA.Editor.closeDuplicates`. @api @unstable */
-declare const closeDuplicates: typeof Editor.closeDuplicates;
 /** @deprecated v0.12.0. Use `MMA.Editor.setArea`. @api @unstable */
 declare const setWorkArea: typeof Editor.setArea;
 /** @deprecated v0.12.0. Use `MMA.Editor.openPlugin`. @api */
@@ -7536,8 +7557,6 @@ export type LegacyApi = {
     autosave: typeof autosave;
     /** @deprecated v0.12.0. Use `MMA.Commit.checkout`. @unstable */
     checkoutCommit: typeof checkoutCommit;
-    /** @deprecated v0.12.0. Use `MMA.Editor.closeDuplicates`. @unstable */
-    closeDuplicates: typeof closeDuplicates;
     /** @deprecated v0.12.0. Use `MMA.Editor.close`. */
     closeLocation: typeof closeLocation;
     /** @deprecated v0.12.0. Use `MMA.Maps.close`. */
@@ -7683,8 +7702,6 @@ export type LegacyApi = {
     registerProvider: typeof registerProvider;
     /** @deprecated v0.12.0. Use `MMA.Maps.reload`. @unstable */
     reloadMapList: typeof reloadMapList;
-    /** @deprecated v0.12.0. Use `MMA.Editor.removeDuplicate`. @unstable */
-    removeDuplicate: typeof removeDuplicate;
     /** @deprecated v0.12.0. Use `MMA.Location.remove`. */
     removeLocations: typeof removeLocations;
     /** @deprecated v0.11.3. Use `MMA.Edit.selections({ kind: "remove", keys })`. @unstable */
@@ -8140,4 +8157,4 @@ declare global {
 }
 
 export type { MMA, MMA as MMAApi, commands, events };
-export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };
+export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };

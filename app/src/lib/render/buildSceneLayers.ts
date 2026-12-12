@@ -266,13 +266,17 @@ export function buildSceneLayers(cm: CellManager, ctx: SceneContext): Layer[] {
 
 	// The open-location marker renders even with no committed locations so previews (staged/seen)
 	// on an empty map still show — and it draws on top of the preview dots, which is the highlight.
-	if (openLoc) {
+	const { duplicateLocations, pointed, workArea } = Editor.get();
+	const marked =
+		openLoc ??
+		(workArea === "duplicates" ? duplicateLocations.find((l) => l.id === pointed) : undefined);
+	if (marked) {
 		const openColor: RGBA = [...ctx.openLocationColor, 255];
 		const s = MARKER_STYLE[ctx.markerStyle];
 		layers.push(
 			new SDFMarkerLayer<Location>({
 				id: `${LOCATION_LAYER_ID}-current-sdf`,
-				data: [openLoc],
+				data: [marked],
 				getPosition: (d) => renderPos(d.lng, d.lat),
 				shape: s.shape,
 				radiusPixels: s.radiusPixels * ctx.markerSize,

@@ -349,6 +349,9 @@ pub enum Ask {
     Bounds,
     /// Groups of locations within `distance` metres of each other, two or more per group.
     DuplicateGroups { distance: f64 },
+    /// Them ranked the way a merge picks the one it keeps, best first, under the duplicate
+    /// preference `score` (the built-in one when null).
+    DuplicateRanking { score: Option<String> },
     /// Per input coordinate, whether any selected location lies within `radiusM` metres.
     NearAny {
         lats: Vec<f64>,
@@ -376,6 +379,7 @@ impl Ask {
             | Self::CountBy { .. }
             | Self::Bounds
             | Self::DuplicateGroups { .. }
+            | Self::DuplicateRanking { .. }
             | Self::Held { .. } => Vec::new(),
         }
     }
@@ -419,6 +423,8 @@ pub enum Answer {
     Bounds { bounds: Option<[f64; 4]> },
     /// The ids of each group of nearby locations.
     DuplicateGroups { groups: Vec<Vec<Id<Location>>> },
+    /// The locations best first, each with its score: a merge keeps the first.
+    DuplicateRanking { ranked: Vec<selections::Scored> },
     /// Per input coordinate, whether a matched location lies near it.
     NearAny { values: Vec<bool> },
     /// Per given location, whether the map already holds it.
@@ -521,6 +527,10 @@ impl Targeted<'_> {
                 },
                 Ask::DuplicateGroups { distance } => Answer::DuplicateGroups {
                     groups: scope.duplicate_groups(*distance),
+                },
+                Ask::DuplicateRanking { score } => Answer::DuplicateRanking {
+                    ranked: scope
+                        .duplicate_ranking(&selections::parse_duplicate_score(score.as_deref())?),
                 },
                 Ask::Held { locations } => {
                     let keys = Location::identity();

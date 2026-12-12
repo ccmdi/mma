@@ -97,7 +97,6 @@ import {
 	applySelectionUpdate,
 	autosave,
 	checkoutCommit,
-	closeDuplicates,
 	closeLocation,
 	closeMap,
 	commitMap,
@@ -170,7 +169,6 @@ import {
 	registerMapBadges,
 	registerProvider,
 	reloadMapList,
-	removeDuplicate,
 	removeLocations,
 	removeSelections,
 	removeTagFromAllLocations,
@@ -596,8 +594,6 @@ type LegacyApi = {
 	autosave: typeof autosave;
 	/** @deprecated v0.12.0. Use `MMA.Commit.checkout`. @unstable */
 	checkoutCommit: typeof checkoutCommit;
-	/** @deprecated v0.12.0. Use `MMA.Editor.closeDuplicates`. @unstable */
-	closeDuplicates: typeof closeDuplicates;
 	/** @deprecated v0.12.0. Use `MMA.Editor.close`. */
 	closeLocation: typeof closeLocation;
 	/** @deprecated v0.12.0. Use `MMA.Maps.close`. */
@@ -743,8 +739,6 @@ type LegacyApi = {
 	registerProvider: typeof registerProvider;
 	/** @deprecated v0.12.0. Use `MMA.Maps.reload`. @unstable */
 	reloadMapList: typeof reloadMapList;
-	/** @deprecated v0.12.0. Use `MMA.Editor.removeDuplicate`. @unstable */
-	removeDuplicate: typeof removeDuplicate;
 	/** @deprecated v0.12.0. Use `MMA.Location.remove`. */
 	removeLocations: typeof removeLocations;
 	/** @deprecated v0.11.3. Use `MMA.Edit.selections({ kind: "remove", keys })`. @unstable */
@@ -1339,7 +1333,6 @@ const mma: MMA = {
 	applySelectionUpdate,
 	autosave,
 	checkoutCommit,
-	closeDuplicates,
 	closeLocation,
 	closeMap,
 	commitMap,
@@ -1412,7 +1405,6 @@ const mma: MMA = {
 	registerMapBadges,
 	registerProvider,
 	reloadMapList,
-	removeDuplicate,
 	removeLocations,
 	removeSelections,
 	removeTagFromAllLocations,

@@ -1,161 +1,197 @@
-import { useMemo, useState, useCallback } from "react";
+import { useState } from "react";
+import {
+	mdiArrowLeftRight,
+	mdiCalendarMonthOutline,
+	mdiClockOutline,
+	mdiCompassOutline,
+	mdiDeleteOutline,
+	mdiImageOffOutline,
+	mdiStarOutline,
+} from "@mdi/js";
 import { Store } from "@/store/store";
 import { Editor } from "@/store/editor";
 import { Location } from "@/store/location";
+import { Edit } from "@/store/edit";
+import { Query } from "@/store/query";
 import { Tag } from "@/store/tag";
-import { Tooltip } from "@/components/primitives/Tooltip";
-import { TagPill } from "@/components/primitives/TagPill";
+import { useSetting } from "@/store/settings";
+import { Sidebar } from "@/components/primitives/Sidebar";
 import { Button } from "@/components/primitives/Button";
-import { Checkbox } from "@/components/primitives/Checkbox";
-import { toggleInSet } from "@/lib/util/util";
-import { t } from "@/lib/i18n";
+import { IconButton } from "@/components/primitives/IconButton";
+import { Icon } from "@/components/primitives/Icon";
+import { TagPill } from "@/components/primitives/TagPill";
+import { Tooltip } from "@/components/primitives/Tooltip";
 import { Trans } from "@/components/primitives/Trans";
+import { useAsync, useAsyncSticky } from "@/lib/hooks/useAsync";
 import { StreetView } from "@/lib/sv/streetView";
+import { distMeters } from "@/lib/geo/geo";
+import { fmt, formatDistance, locDate, shortDateFmt } from "@/lib/util/format";
+import { t } from "@/lib/i18n";
+import type { Selector } from "@/types";
 
-function DuplicateItem({
+function Fact({ icon, label, children }: { icon: string; label: string; children: string }) {
+	return (
+		<Tooltip content={label}>
+			<li className="duplicates__fact">
+				<Icon path={icon} size={14} />
+				<span className="mono">{children}</span>
+			</li>
+		</Tooltip>
+	);
+}
+
+function Member({
 	location,
-	selected,
-	onDelete,
-	onSelect,
-	onClick,
-	tagMap,
+	kept,
+	score,
+	tags,
+	onMerge,
 }: {
 	location: Location;
-	selected: boolean;
-	onDelete: () => void;
-	onSelect: (checked: boolean) => void;
-	onClick: () => void;
-	tagMap: Record<number, { name: string; color: string }>;
+	kept: Location | undefined;
+	score: number | null | undefined;
+	tags: Record<number, Tag>;
+	onMerge: () => void;
 }) {
-	const thumbSrc = location.panoId
-		? StreetView.thumbnailUrl(location.panoId, location.heading)
-		: null;
+	const pano = useAsync(
+		() => StreetView.resolve(location),
+		[location.panoId, location.flags, location.lat, location.lng],
+	);
+	const [failed, setFailed] = useState<string | null>(null);
+	const shown = pano.ok();
+	const isKept = location.id === kept?.id;
 
 	return (
-		<li className="duplicate-item">
-			<label className="duplicate-item__select">
-				<Checkbox checked={selected} onChange={(e) => onSelect(e.target.checked)} />
-			</label>
-			<button className="duplicate-item__thumbnail" onClick={onClick}>
-				{thumbSrc ? (
-					<img src={thumbSrc} style={{ minHeight: 96 }} />
+		<li
+			className="duplicates__member"
+			onPointerEnter={() => Editor.point(location.id)}
+			onPointerLeave={() => Editor.point(null)}
+			onFocus={() => Editor.point(location.id)}
+			onBlur={() => Editor.point(null)}
+		>
+			<button
+				className="duplicates__view"
+				aria-label={t("Open")}
+				onClick={() => void Editor.openDuplicate(location)}
+			>
+				{shown && shown.id !== failed ? (
+					<img
+						src={StreetView.thumbnailUrl(shown.id, location.heading)}
+						alt=""
+						onError={() => setFailed(shown.id)}
+					/>
 				) : (
-					<div style={{ minHeight: 96 }} />
+					<Icon path={mdiImageOffOutline} />
 				)}
 			</button>
-			<div className="duplicate-item__tags">
+			<div className="duplicates__tags">
 				{location.tags.length > 0 ? (
-					<>
-						<strong>{t("Tags:")}</strong>{" "}
-						{location.tags.map((tid) => {
-							const tag = tagMap[tid];
-							if (!tag) return null;
-							return <TagPill key={tid} small color={tag.color} label={tag.name} />;
-						})}
-					</>
+					location.tags.map((id) => {
+						const tag = tags[id];
+						return tag && <TagPill key={id} small color={tag.color} label={tag.name} />;
+					})
 				) : (
-					<em>{t("No tags")}</em>
+					<span className="text-muted">{t("No tags")}</span>
 				)}
 			</div>
-			<div className="duplicate-item__meta">{Math.round(location.heading)}&deg;</div>
-			<div className="duplicate-item__actions">
-				<Button variant="destructive" onClick={onDelete}>
-					{t("Delete")}
-				</Button>
+			<ul className="duplicates__facts">
+				<Fact icon={mdiCalendarMonthOutline} label={t("Image date")}>
+					{pano.status === "loading" ? "…" : shown?.imageDate || "-"}
+				</Fact>
+				<Fact icon={mdiCompassOutline} label={t("Heading")}>
+					{`${Math.round(location.heading)}°`}
+				</Fact>
+				{kept && !isKept && (
+					<Fact icon={mdiArrowLeftRight} label={t("Distance from the one a merge keeps")}>
+						{formatDistance(distMeters(location, kept), 1)}
+					</Fact>
+				)}
+				<Fact icon={mdiClockOutline} label={t("Added")}>
+					{shortDateFmt.format(locDate(location.createdAt))}
+				</Fact>
+				{score != null && (
+					<Fact icon={mdiStarOutline} label={t("Score")}>
+						{fmt.format(score)}
+					</Fact>
+				)}
+			</ul>
+			<div className="duplicates__actions">
+				<Tooltip
+					content={
+						isKept
+							? t("A merge keeps this location by default")
+							: t("Merge the others into this one, combining their tags")
+					}
+				>
+					<Button variant={isKept ? "primary" : undefined} onClick={onMerge}>
+						{t("Merge here")}
+					</Button>
+				</Tooltip>
+				<IconButton
+					icon={mdiDeleteOutline}
+					size={18}
+					label={t("Delete location")}
+					onClick={() => void Location.remove(new Set([location.id]))}
+				/>
 			</div>
 		</li>
 	);
 }
 
+/** The duplicates pane: the locations at one spot, the one a merge keeps marked. It stays
+ *  mounted while a location opened from it shows, so it returns as it was left. */
 export default function SameLocation() {
-	const locations = Editor.use((s) => s.duplicateLocations);
-	const tagMap = Store.use(() => Tag.all());
-
-	const [selected, setSelected] = useState<Set<number>>(() => new Set());
-
-	const sorted = useMemo(
-		() =>
-			[...locations].sort((a, b) =>
-				a.tags.length !== b.tags.length ? b.tags.length - a.tags.length : a.createdAt - b.createdAt,
-			),
-		[locations],
-	);
-
-	const toggleSelect = useCallback((loc: Location, checked: boolean) => {
-		setSelected((prev) => toggleInSet(prev, loc.id, checked));
-	}, []);
-
-	const deleteSingle = useCallback(
-		(loc: Location) => {
-			void Location.remove(new Set([loc.id]));
-			Editor.removeDuplicate(loc.id);
-			const remaining = locations.filter((l) => l.id !== loc.id);
-			if (remaining.length <= 1) {
-				if (remaining.length === 1) void Editor.openDuplicate(remaining[0]);
-				else Editor.closeDuplicates();
-			}
-		},
-		[locations],
-	);
-
-	const keepSelected = useCallback(() => {
-		const toDelete = new Set(locations.map((l) => l.id)).difference(selected);
-		void Location.remove(toDelete);
-		const remaining = locations.find((l) => selected.has(l.id));
-		if (remaining) void Editor.openDuplicate(remaining);
-		else Editor.closeDuplicates();
-	}, [locations, selected]);
-
-	const deleteSelected = useCallback(() => {
-		void Location.remove(new Set(selected));
-		const remaining = locations.find((l) => !selected.has(l.id));
-		if (remaining) void Editor.openDuplicate(remaining);
-		else Editor.closeDuplicates();
-	}, [locations, selected]);
-
+	const held = Editor.use((s) => s.duplicateLocations.length > 0);
+	const shows = Editor.use((s) => s.workArea === "duplicates");
 	return (
-		<section className="duplicates">
-			<h2>
+		held && (
+			<div style={{ display: shows ? "contents" : "none" }}>
+				<Pane />
+			</div>
+		)
+	);
+}
+
+function Pane() {
+	const locations = Editor.use((s) => s.duplicateLocations);
+	const score = Store.use((s) => s.map?.settings.duplicateScore ?? null);
+	const tags = Store.use(() => Tag.all());
+	useSetting("units");
+	const ids = locations.map((l) => l.id);
+	const group: Selector = { type: "Locations", locations: ids, name: null };
+	const ranking =
+		useAsyncSticky(
+			() => Query.read(group, { kind: "duplicateRanking", score }),
+			[locations, score],
+		).ok() ?? [];
+	const kept = locations.find((l) => l.id === ranking[0]?.id);
+	const scores = new Map(ranking.map((ranked) => [ranked.id, ranked.score]));
+	return (
+		<Sidebar
+			className="duplicates"
+			title={
 				<Trans
 					msg={{ one: "{count} location", other: "{count} locations" }}
 					n={locations.length}
 					count={<span className="mono">{locations.length}</span>}
 				/>
-			</h2>
-			<p>
-				{t(
-					"Multiple locations were selected around this coordinate. Click one of the thumbnails below\n\t\t\t\tto view that location.",
-				)}
-			</p>
-			<ul className="duplicates__location-list">
-				{sorted.map((loc) => (
-					<DuplicateItem
-						key={loc.id}
-						location={loc}
-						selected={selected.has(loc.id)}
-						onDelete={() => deleteSingle(loc)}
-						onSelect={(checked) => toggleSelect(loc, checked)}
-						onClick={() => void Editor.openDuplicate(loc)}
-						tagMap={tagMap}
+			}
+			onBack={() => Editor.setArea("overview")}
+		>
+			<ul className="duplicates__list">
+				{locations.map((location) => (
+					<Member
+						key={location.id}
+						location={location}
+						kept={kept}
+						score={scores.get(location.id)}
+						tags={tags}
+						onMerge={() =>
+							void Edit.work(group, { kind: "merge", groups: [ids], score: `id == ${location.id}` })
+						}
 					/>
 				))}
 			</ul>
-			<div className="duplicates__actions">
-				<Tooltip
-					content={t("Delete all duplicate locations, except the selected ones")}
-					side="bottom"
-				>
-					<Button variant="destructive" disabled={selected.size === 0} onClick={keepSelected}>
-						{t("Keep selected")}
-					</Button>
-				</Tooltip>
-				<Tooltip content={t("Delete selected locations")} side="bottom">
-					<Button variant="destructive" disabled={selected.size === 0} onClick={deleteSelected}>
-						{t("Delete selected")}
-					</Button>
-				</Tooltip>
-				<Button onClick={Editor.closeDuplicates}>{t("Cancel")}</Button>
-			</div>
-		</section>
+		</Sidebar>
 	);
 }

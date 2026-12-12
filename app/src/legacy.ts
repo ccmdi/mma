@@ -345,12 +345,6 @@ export const closeLocation: typeof Editor.close = Editor.close;
 /** @deprecated v0.12.0. Use `MMA.Editor.openDuplicate`. @api @unstable */
 export const openDuplicateLocation: typeof Editor.openDuplicate = Editor.openDuplicate;
 
-/** @deprecated v0.12.0. Use `MMA.Editor.removeDuplicate`. @api @unstable */
-export const removeDuplicate: typeof Editor.removeDuplicate = Editor.removeDuplicate;
-
-/** @deprecated v0.12.0. Use `MMA.Editor.closeDuplicates`. @api @unstable */
-export const closeDuplicates: typeof Editor.closeDuplicates = Editor.closeDuplicates;
-
 /** @deprecated v0.12.0. Use `MMA.Editor.setArea`. @api @unstable */
 export const setWorkArea: typeof Editor.setArea = Editor.setArea;
 

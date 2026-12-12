@@ -122,7 +122,6 @@ const LITERAL_COLORS: { selector: RegExp; why: string }[] = [
 	{ selector: block("coordinate-control"), why: "map-making.app coordinate readout on the map" },
 	{ selector: block("tag"), why: "map-making.app tag pills: white selection outlines" },
 	{ selector: block("tag-tree"), why: "tag pills: white selection outlines" },
-	{ selector: block("duplicate-item"), why: "map-making.app thumbnail selection outline" },
 	{ selector: /^\.map-embed \.loading$/, why: "text over map tiles" },
 	{ selector: block("map-cursor-crosshair"), why: "drawn over map tiles" },
 	{ selector: /^\.location-preview__panorama\.is-fullscreen$/, why: "letterbox behind the pano" },

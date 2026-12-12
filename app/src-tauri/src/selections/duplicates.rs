@@ -110,6 +110,26 @@ impl Scope<'_, '_> {
         groups.sort_unstable_by_key(|g| g[0]);
         groups
     }
+
+    /// Every location here ranked the way a merge picks the one it keeps, best first.
+    pub fn duplicate_ranking(&self, score: &Expr) -> Vec<Scored> {
+        let mut locations: Vec<Location> = self.rows().map(|row| row.to_location()).collect();
+        locations.sort_by(|a, b| better(b, a, score));
+        locations
+            .iter()
+            .map(|location| Scored {
+                id: location.id,
+                score: duplicate_score(location, score),
+            })
+            .collect()
+    }
+}
+
+/// A location and its duplicate score, `null` where the score cannot rate it.
+#[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
+pub struct Scored {
+    pub id: Id<Location>,
+    pub score: Option<f64>,
 }
 
 /// The default duplicate score: how finished a location is. Doubles as the placeholder
@@ -128,16 +148,18 @@ pub fn parse_duplicate_score(src: Option<&str>) -> AppResult<Expr> {
 /// `id` are reversed so the older and the lower win ties. A location the expression
 /// cannot score ranks below every one it can.
 pub fn better(a: &Location, b: &Location, score: &Expr) -> Ordering {
-    let rank = |l: &Location| {
-        let row = RowRef::from_loc(l);
-        field_expr::eval(score, &|name| row.resolve_field(name))
-    };
     // eval never yields NaN, so partial_cmp is total.
-    rank(a)
-        .partial_cmp(&rank(b))
+    duplicate_score(a, score)
+        .partial_cmp(&duplicate_score(b, score))
         .unwrap_or(Ordering::Equal)
         .then_with(|| b.created_at.cmp(&a.created_at))
         .then_with(|| b.id.cmp(&a.id))
+}
+
+/// How `location` scores as a duplicate, or `None` where the expression cannot rate it.
+pub fn duplicate_score(location: &Location, score: &Expr) -> Option<f64> {
+    let row = RowRef::from_loc(location);
+    field_expr::eval(score, &|name| row.resolve_field(name))
 }
 
 /// Prune duplicates. `locs` is the resolved selection. Returns ids to remove.
