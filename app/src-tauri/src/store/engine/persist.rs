@@ -232,7 +232,7 @@ pub(crate) fn load_store(map_id: &Id<MapMeta, String>) -> AppResult<Store> {
             drop(batch);
             drop(mmap_handle);
             let path = storage::arrow_path(map_id)?;
-            arrow::write_arrow_ipc(&path, &sorted_batch)?;
+            arrow::Ipc::Mapped.write(&path, &sorted_batch)?;
             drop(sorted_batch);
             let (b, h) = arrow::read_arrow_ipc_mmap(&path)?;
             log::info!("[store_open] migration complete, re-mmap'd sorted file");
@@ -382,7 +382,7 @@ impl Unsaved {
         delta_path: &Path,
     ) -> AppResult<()> {
         if let Some(delta) = &self.delta {
-            arrow::write_arrow_ipc(delta_path, delta.value())?;
+            arrow::Ipc::Compressed.write(delta_path, delta.value())?;
         }
         storage::set_map_counts(conn, map_id, self.alive, self.pending)?;
         if let Some(row) = &self.meta {
@@ -473,7 +473,7 @@ fn stack_code(stack: Stack) -> i64 {
 
 /// Bring the stored history in line with the stacks: store steps it lacks, move the ones
 /// that changed stack, drop the ones the stacks no longer hold. A step is serialized
-/// once, when first stored.
+/// once, when first stored, before the write transaction opens.
 pub(crate) fn save_edit_history(
     conn: &Connection,
     map_id: &Id<MapMeta, String>,
@@ -485,12 +485,28 @@ pub(crate) fn save_edit_history(
             Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
         })?
         .collect::<Result<_, _>>()?;
+    let fresh = steps
+        .iter()
+        .filter(|(_, step)| !stored.contains_key(&step.seq))
+        .filter_map(|(_, step)| Some((step.seq, step.entry.as_ref()?)))
+        .map(|(seq, entry)| {
+            let (created, removed) = entry.locations.sides();
+            Ok((
+                seq,
+                (
+                    entry.locations.max_key().map_or(0, Id::get),
+                    arrow::Ipc::Compressed.bytes(&arrow::delta_to_batch(&created, &removed))?,
+                    serde_json::to_string(&**entry)?,
+                ),
+            ))
+        })
+        .collect::<AppResult<HashMap<_, _>>>()?;
     let tx = conn.unchecked_transaction()?;
     let mut live = HashSet::with_capacity(steps.len(Stack::Undo) + steps.len(Stack::Redo));
     for (stack, step) in steps.iter() {
         live.insert(step.seq);
         let stack = stack_code(stack);
-        match (stored.get(&step.seq), &step.entry) {
+        match (stored.get(&step.seq), fresh.get(&step.seq)) {
             (Some(&at), _) if at == stack => {}
             (Some(_), _) => {
                 tx.prepare_cached(
@@ -502,7 +518,7 @@ pub(crate) fn save_edit_history(
                     stack
                 ])?;
             }
-            (None, Some(entry)) => {
+            (None, Some((max_id, entry, parts))) => {
                 tx.prepare_cached(
                     "INSERT INTO edit_entries (map_id, seq, stack, max_id, entry, parts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )?
@@ -510,12 +526,9 @@ pub(crate) fn save_edit_history(
                     map_id.raw(),
                     step.seq as i64,
                     stack,
-                    entry.locations.max_key().map_or(0, Id::get),
-                    arrow::arrow_ipc_bytes(&{
-                        let (created, removed) = entry.locations.sides();
-                        arrow::delta_to_batch(&created, &removed)
-                    })?,
-                    serde_json::to_string(&**entry)?
+                    max_id,
+                    entry,
+                    parts
                 ])?;
             }
             (None, None) => log::warn!(
@@ -615,7 +628,7 @@ impl Store {
         };
         let t_bake = _t.elapsed();
         let path = storage::arrow_path(&self.meta.id)?;
-        arrow::write_arrow_ipc(&path, &batch)?;
+        arrow::Ipc::Mapped.write(&path, &batch)?;
         let t_write = _t.elapsed();
         self.adopt_base(batch);
         let _ = fs::remove_file(storage::arrow_delta_path(&self.meta.id)?);

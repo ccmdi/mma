@@ -896,7 +896,7 @@ fn duplicate_map_row(
             engine::save_value_records(&tx, copy_id, field, records)?;
         }
     }
-    arrow::write_arrow_ipc(arrow_path, batch)?;
+    arrow::Ipc::Mapped.write(arrow_path, batch)?;
     if let Err(e) = tx.commit() {
         let _ = fs::remove_file(arrow_path);
         return Err(e.into());

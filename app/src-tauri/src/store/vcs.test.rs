@@ -1,7 +1,7 @@
 use super::*;
 use crate::selections::tree::{SelectionInput, SelectionOp};
 use crate::store::engine::{Holder, Stack, Store, Target, Timeline, WindowLabel};
-use crate::test_util::{loc, Host, Now};
+use crate::test_util::{ipc_compression, loc, Host, Now};
 use mma_algebra::{by_key, Edit, Id};
 use std::future::Future;
 use std::ops::RangeInclusive;
@@ -16,7 +16,9 @@ fn staged(name: &str) -> (Id<MapMeta, String>, PathBuf, PathBuf) {
     let map = storage::tests::map_on_disk(name);
     let base = storage::arrow_path(&map).unwrap();
     let delta = storage::arrow_delta_path(&map).unwrap();
-    arrow::write_arrow_ipc(&base, &arrow::locations_to_batch(&[loc(1, 1.0, 1.0)])).unwrap();
+    arrow::Ipc::Mapped
+        .write(&base, &arrow::locations_to_batch(&[loc(1, 1.0, 1.0)]))
+        .unwrap();
     fs::write(&delta, b"uncommitted").unwrap();
     (map, base, delta)
 }
@@ -220,11 +222,12 @@ fn restoring_and_reading_a_version_are_spawned_off_the_main_thread() {
     let map = storage::tests::map_on_disk("spawned-delta");
     let commit = Id::<CommitInfo, String>::new("c1".into());
     let rows = [loc(1, 1.0, 1.0), loc(2, 2.0, 2.0)];
-    arrow::write_arrow_ipc(
-        &storage::commit_delta_path(&map, &commit).unwrap(),
-        &arrow::locations_to_batch(&rows),
-    )
-    .unwrap();
+    arrow::Ipc::Compressed
+        .write(
+            &storage::commit_delta_path(&map, &commit).unwrap(),
+            &arrow::locations_to_batch(&rows),
+        )
+        .unwrap();
 
     let spawned = async_runtime::block_on(async_runtime::spawn(store_get_commit_delta(
         map.clone(),
@@ -398,6 +401,107 @@ fn collapsing_a_map_with_no_history_changes_nothing() {
     assert!(!storage::commit_dir(&map).unwrap().exists());
 }
 
+fn commit_files(map: &Id<MapMeta, String>) -> Vec<PathBuf> {
+    fs::read_dir(storage::commit_dir(map).unwrap())
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect()
+}
+
+fn undo_entries(conn: &Connection, map: &Id<MapMeta, String>) -> Vec<(i64, Vec<u8>)> {
+    conn.prepare("SELECT seq, entry FROM edit_entries WHERE map_id = ?1")
+        .unwrap()
+        .query_map([map.raw()], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// A closed map with two commits, two uncommitted edits saved, and their undo steps, each
+/// big enough to be compressed.
+fn history(runtime: &Runtime, name: &str) -> Id<MapMeta, String> {
+    let (map, state) = open_map(name);
+    let set = |lat: f64, ids: RangeInclusive<u32>| {
+        ids.map(|id| Op::Set(loc(id, lat, f64::from(id)))).collect()
+    };
+    edit(state, &map, set(1.0, 1..=2000));
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    edit(state, &map, set(2.0, 1..=2000));
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    edit(state, &map, set(3.0, 1..=2000));
+    edit(state, &map, set(4.0, 2001..=4000));
+    runtime
+        .block_on(engine::release(
+            state,
+            &Holder::Window(WindowLabel("w".into())),
+        ))
+        .unwrap();
+    map
+}
+
+#[test]
+fn the_base_is_written_plain_and_everything_read_whole_is_compressed() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let map = history(&runtime, "compressed-history");
+    let conn = storage::open_db().unwrap();
+    let state: &'static StoreState = Box::leak(Box::new(StoreState::new(StoreManager::new())));
+    runtime.block_on(collapse(state, &map)).unwrap();
+
+    let base = fs::read(storage::arrow_path(&map).unwrap()).unwrap();
+    assert_eq!(ipc_compression(&base), None);
+    let compressed = Some(arrow_ipc::CompressionType::ZSTD);
+    let delta = fs::read(storage::arrow_delta_path(&map).unwrap()).unwrap();
+    assert_eq!(ipc_compression(&delta), compressed);
+    let [only] = commit_files(&map).try_into().unwrap();
+    assert_eq!(ipc_compression(&fs::read(only).unwrap()), compressed);
+    let steps = undo_entries(&conn, &map);
+    assert_eq!(steps.len(), 2);
+    for (_, entry) in steps {
+        assert_eq!(ipc_compression(&entry), compressed);
+    }
+}
+
+#[test]
+fn history_written_plain_before_compression_reads_as_it_did() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let map = history(&runtime, "plain-history");
+    let conn = storage::open_db().unwrap();
+    let head = list_commits(&conn, &map).unwrap()[0].id.clone();
+    let committed = delta::materialize_commit(&conn, &map, &head).unwrap();
+    let working = rows(&mut engine::load_store(&map).unwrap());
+    let steps: Vec<_> = undo_entries(&conn, &map)
+        .into_iter()
+        .map(|(seq, _)| (seq, engine::load_edit(&conn, &map, seq as u64).unwrap()))
+        .collect();
+
+    let uncommitted = storage::arrow_delta_path(&map).unwrap();
+    for file in commit_files(&map).into_iter().chain([uncommitted]) {
+        arrow::Ipc::Mapped
+            .write(&file, &arrow::read_arrow_ipc(&file).unwrap())
+            .unwrap();
+        assert_eq!(ipc_compression(&fs::read(&file).unwrap()), None);
+    }
+    for (seq, entry) in undo_entries(&conn, &map) {
+        let plain = arrow::Ipc::Mapped
+            .bytes(&arrow::read_arrow_ipc_bytes(&entry).unwrap())
+            .unwrap();
+        conn.execute(
+            "UPDATE edit_entries SET entry = ?1 WHERE map_id = ?2 AND seq = ?3",
+            rusqlite::params![plain, map.raw(), seq],
+        )
+        .unwrap();
+    }
+
+    assert_eq!(
+        delta::materialize_commit(&conn, &map, &head).unwrap(),
+        committed
+    );
+    assert_eq!(rows(&mut engine::load_store(&map).unwrap()), working);
+    for (seq, entry) in steps {
+        assert_eq!(engine::load_edit(&conn, &map, seq as u64).unwrap(), entry);
+    }
+}
+
 /// A location as scattered as real ones: its own coordinates, heading and pano id.
 fn scattered(id: u32, round: u32) -> Location {
     let hash = u64::from(id * 7919 + round).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -449,4 +553,20 @@ fn a_collapse_frees_about_what_was_expected() {
         "expected {expected}, freed {freed}"
     );
     assert_eq!(expected_then_freed(&runtime, &map), (0, 0));
+}
+
+#[test]
+fn history_written_plain_before_compression_is_expected_to_free_no_more_than_it_does() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let map = grown_history(&runtime, "collapse-expected-plain");
+    for file in commit_files(&map) {
+        arrow::Ipc::Mapped
+            .write(&file, &arrow::read_arrow_ipc(&file).unwrap())
+            .unwrap();
+    }
+    let (expected, freed) = expected_then_freed(&runtime, &map);
+    assert!(
+        (1..=freed).contains(&expected),
+        "expected {expected}, freed {freed}"
+    );
 }

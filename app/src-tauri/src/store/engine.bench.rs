@@ -410,7 +410,8 @@ pub fn scope_walk(
 }
 
 pub fn serialize_overlay(store: &Store) -> Vec<u8> {
-    arrow::arrow_ipc_bytes(&store.overlay().to_delta(store.batch.as_ref()))
+    arrow::Ipc::Compressed
+        .bytes(&store.overlay().to_delta(store.batch.as_ref()))
         .expect("serialize overlay")
 }
 
@@ -454,7 +455,7 @@ pub fn build_spatial(store: &Store) -> usize {
 
 /// Write a population to a real Arrow IPC file, for the map-open bench to read back.
 pub fn write_arrow(path: &Path, batch: &RecordBatch) {
-    arrow::write_arrow_ipc(path, batch).expect("write arrow");
+    arrow::Ipc::Mapped.write(path, batch).expect("write arrow");
 }
 
 /// The in-process half of `store_open_map`: mmap the Arrow file. The SQLite and

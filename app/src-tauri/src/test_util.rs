@@ -10,6 +10,8 @@ use crate::store::id_set::IdSet;
 use crate::store::maps::MapMeta;
 use crate::types::{AppResult, Location};
 use arrow_array::RecordBatch;
+use arrow_ipc::reader::read_footer_length;
+use arrow_ipc::{root_as_footer, root_as_message, CompressionType};
 use futures::future::FutureExt;
 use mma_algebra::{Id, IdRange, Op};
 use std::collections::HashMap;
@@ -19,6 +21,22 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::{env, fs, iter, mem};
 use tokio::sync::{mpsc, oneshot};
+
+/// The codec an Arrow IPC file's first record batch is compressed with, `None` for plain buffers.
+pub(crate) fn ipc_compression(file: &[u8]) -> Option<CompressionType> {
+    let trailer = file.len() - 10;
+    let footer_len = read_footer_length(file[trailer..].try_into().unwrap()).unwrap();
+    let footer = root_as_footer(&file[trailer - footer_len..trailer]).unwrap();
+    let block = footer.recordBatches().unwrap().get(0);
+    let start = block.offset() as usize;
+    let message = &file[start + 8..start + block.metaDataLength() as usize];
+    root_as_message(message)
+        .unwrap()
+        .header_as_record_batch()
+        .unwrap()
+        .compression()
+        .map(|compression| compression.codec())
+}
 
 /// A location at `(lat, lng)` with default everything else.
 pub(crate) fn loc(id: u32, lat: f64, lng: f64) -> Location {

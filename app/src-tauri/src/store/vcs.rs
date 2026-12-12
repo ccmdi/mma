@@ -135,7 +135,7 @@ pub(crate) async fn commit(
     let path = storage::commit_delta_path(map_id, &id)?;
     let counts = match pre_bake {
         Some((delta, counts)) => {
-            arrow::write_arrow_ipc(&path, &delta)?;
+            arrow::Ipc::Compressed.write(&path, &delta)?;
             counts
         }
         None if genesis => Counts {
@@ -148,7 +148,7 @@ pub(crate) async fn commit(
                 delta::materialize_commit(&conn, map_id, parent_id.as_ref().unwrap())?;
             let change = Change::between(&parent_state, &current_fallback);
             let (created, removed) = change.sides();
-            arrow::write_arrow_ipc(&path, &arrow::delta_to_batch(&created, &removed))?;
+            arrow::Ipc::Compressed.write(&path, &arrow::delta_to_batch(&created, &removed))?;
             change.counts()
         }
     };
@@ -198,9 +198,9 @@ impl CommitInfo {
 /// Write the map's base as `commit`'s whole state, answering how many locations it holds. A
 /// delta read takes a snapshot as all-created.
 fn snapshot_base(map_id: &Id<MapMeta, String>, commit: &Id<CommitInfo, String>) -> AppResult<u32> {
-    let path = storage::commit_delta_path(map_id, commit)?;
-    storage::atomic_copy(&storage::arrow_path(map_id)?, &path)?;
-    Ok(arrow::read_arrow_ipc_mmap(&path)?.0.num_rows() as u32)
+    let (base, _mapped) = arrow::read_arrow_ipc_mmap(&storage::arrow_path(map_id)?)?;
+    arrow::Ipc::Compressed.write(&storage::commit_delta_path(map_id, commit)?, &base)?;
+    Ok(base.num_rows() as u32)
 }
 
 /// The map's commits, newest first.
@@ -361,7 +361,7 @@ fn checkout(
     }
     let Some(store) = mgr.stores.get_mut(map_id) else {
         let locs: Vec<Location> = target.into_values().collect();
-        arrow::write_arrow_ipc(
+        arrow::Ipc::Mapped.write(
             &storage::arrow_path(map_id)?,
             &arrow::locations_to_batch(&locs),
         )?;

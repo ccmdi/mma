@@ -24,11 +24,12 @@ fn a_msgpack_sidecar_converts_to_an_arrow_delta_that_reloads_to_the_same_overlay
     let dir = TempDir::new("mma_test_delta_legacy_convert");
     let base_path = dir.join("m.arrow");
     let delta_path = dir.join("m_delta.arrow");
-    arrow::write_arrow_ipc(
-        &base_path,
-        &arrow::locations_to_batch(&[loc(1, 1.0, 1.0), loc(2, 2.0, 2.0), loc(3, 3.0, 3.0)]),
-    )
-    .unwrap();
+    arrow::Ipc::Mapped
+        .write(
+            &base_path,
+            &arrow::locations_to_batch(&[loc(1, 1.0, 1.0), loc(2, 2.0, 2.0), loc(3, 3.0, 3.0)]),
+        )
+        .unwrap();
     let mut patched = loc(1, 5.0, 5.0);
     patched.extra = Some(extra(r#"{"k":"v"}"#));
     write_msgpack(
@@ -119,11 +120,12 @@ fn a_sidecar_whose_base_does_not_read_is_left_in_place_and_fails_the_conversion(
 fn an_arrow_sidecar_is_left_untouched() {
     let dir = TempDir::new("mma_test_delta_legacy_arrow");
     let delta_path = dir.join("m_delta.arrow");
-    arrow::write_arrow_ipc(
-        &delta_path,
-        &arrow::delta_to_batch(&[loc(4, 4.0, 4.0)], &[loc(1, 1.0, 1.0)]),
-    )
-    .unwrap();
+    arrow::Ipc::Compressed
+        .write(
+            &delta_path,
+            &arrow::delta_to_batch(&[loc(4, 4.0, 4.0)], &[loc(1, 1.0, 1.0)]),
+        )
+        .unwrap();
     let before = fs::read(&delta_path).unwrap();
 
     assert!(!convert_msgpack_delta(&delta_path, &dir.join("m.arrow")).unwrap());

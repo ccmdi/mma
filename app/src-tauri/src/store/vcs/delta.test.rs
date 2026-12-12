@@ -125,7 +125,7 @@ fn delta_batch_round_trip_preserves_all_fields() {
 /// to a real Arrow file, read them back, replay, and materialize the checkout batch.
 #[test]
 fn deltas_round_trip_through_disk_and_replay() {
-    use crate::store::arrow::{read_arrow_ipc, write_arrow_ipc};
+    use crate::store::arrow::{read_arrow_ipc, Ipc};
 
     // genesis: add 1,2,3 ; c2: modify 1, remove 2 ; c3: add 4
     let mut one_v2 = loc(1, 10.0, 20.0);
@@ -143,7 +143,9 @@ fn deltas_round_trip_through_disk_and_replay() {
 
     for (i, (created, removed)) in commits.iter().enumerate() {
         let batch = arrow::delta_to_batch(created, removed);
-        write_arrow_ipc(&dir.join(format!("c{i}.arrow")), &batch).unwrap();
+        Ipc::Compressed
+            .write(&dir.join(format!("c{i}.arrow")), &batch)
+            .unwrap();
     }
 
     let mut deltas = Vec::new();

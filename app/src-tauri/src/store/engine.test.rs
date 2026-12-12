@@ -1785,7 +1785,9 @@ fn bake_overlay_all_three_simultaneously() {
 // -----------------------------------------------------------------------
 
 fn sidecar_bytes(store: &Store) -> Vec<u8> {
-    arrow::arrow_ipc_bytes(&store.overlay.to_delta(store.batch.as_ref())).unwrap()
+    arrow::Ipc::Compressed
+        .bytes(&store.overlay.to_delta(store.batch.as_ref()))
+        .unwrap()
 }
 
 fn through_sidecar(store: &Store) -> Overlay {
@@ -6823,7 +6825,9 @@ fn load_delta_reads_valid_and_missing_files() {
     let path = dir.join("m1_delta.arrow");
     assert!(load_delta(&path).is_none(), "missing file is no delta");
 
-    arrow::write_arrow_ipc(&path, &Overlay::default().to_delta(None)).unwrap();
+    arrow::Ipc::Compressed
+        .write(&path, &Overlay::default().to_delta(None))
+        .unwrap();
     assert!(load_delta(&path).is_some());
     assert!(path.exists(), "valid delta stays in place");
 }
@@ -6878,11 +6882,12 @@ fn failed_base_write_keeps_the_overlay_and_the_delta() {
 fn patches_only_base_write_replaces_the_mapped_file_it_was_read_from() {
     let map = tests::map_on_disk("mapped-base-write");
     let base = storage::arrow_path(&map).unwrap();
-    arrow::write_arrow_ipc(
-        &base,
-        &arrow::locations_to_batch(&[loc(1, 1.0, 1.0), loc(2, 2.0, 2.0)]),
-    )
-    .unwrap();
+    arrow::Ipc::Mapped
+        .write(
+            &base,
+            &arrow::locations_to_batch(&[loc(1, 1.0, 1.0), loc(2, 2.0, 2.0)]),
+        )
+        .unwrap();
     let mut store = Store::new();
     store.meta = Tracked::new(MapMeta {
         id: map,

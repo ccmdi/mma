@@ -3,7 +3,6 @@
 use super::*;
 use crate::types::AppResult;
 use std::fs::{File, OpenOptions};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, process};
@@ -30,15 +29,6 @@ fn tmp_path(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     path.with_extension(format!("{}.{n}.tmp", process::id()))
-}
-
-/// [`atomic_write`] of `from`'s bytes to `to`.
-pub(crate) fn atomic_copy(from: &Path, to: &Path) -> AppResult<()> {
-    let mut source = File::open(from)?;
-    atomic_write(to, |mut file| {
-        io::copy(&mut source, &mut file)?;
-        Ok(())
-    })
 }
 
 /// Bytes a file occupies, or zero where there is no such file.

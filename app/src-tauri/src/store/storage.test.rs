@@ -1,6 +1,6 @@
 use super::*;
 use crate::selections::saved;
-use crate::store::arrow::{read_arrow_ipc, read_arrow_ipc_mmap, write_arrow_ipc};
+use crate::store::arrow::{read_arrow_ipc, read_arrow_ipc_mmap, Ipc};
 use crate::store::maps;
 use crate::store::maps::MapMeta;
 use crate::store::{arrow, engine};
@@ -252,7 +252,7 @@ fn mmap_round_trip_preserves_data() {
     let dir = TempDir::new("mma_test_mmap");
     let path = dir.join("round_trip.arrow");
 
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     let (loaded, _handle) = read_arrow_ipc_mmap(&path).unwrap();
 
     assert_eq!(loaded.num_rows(), 3);
@@ -280,7 +280,7 @@ fn mmap_empty_file() {
     let dir = TempDir::new("mma_test_mmap_empty");
     let path = dir.join("empty.arrow");
 
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     let (loaded, _handle) = read_arrow_ipc_mmap(&path).unwrap();
     assert_eq!(loaded.num_rows(), 0);
 }
@@ -291,7 +291,7 @@ fn mmap_matches_heap_read() {
     let dir = TempDir::new("mma_test_mmap_cmp");
     let path = dir.join("compare.arrow");
 
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     let heap = read_arrow_ipc(&path).unwrap();
     let (mmap, _handle) = read_arrow_ipc_mmap(&path).unwrap();
 
@@ -311,7 +311,7 @@ fn mmap_handle_drop_allows_overwrite() {
     let path = dir.join("overwrite.arrow");
 
     let batch1 = make_test_batch(&[1, 2]);
-    write_arrow_ipc(&path, &batch1).unwrap();
+    Ipc::Mapped.write(&path, &batch1).unwrap();
     let (loaded, handle) = read_arrow_ipc_mmap(&path).unwrap();
     assert_eq!(loaded.num_rows(), 2);
 
@@ -319,7 +319,7 @@ fn mmap_handle_drop_allows_overwrite() {
     drop(loaded);
     drop(handle);
     let batch2 = make_test_batch(&[10, 20, 30]);
-    write_arrow_ipc(&path, &batch2).unwrap();
+    Ipc::Mapped.write(&path, &batch2).unwrap();
     let (loaded2, _handle2) = read_arrow_ipc_mmap(&path).unwrap();
     assert_eq!(loaded2.num_rows(), 3);
 }
@@ -348,7 +348,7 @@ fn mmap_preserves_nullable_fields() {
     let dir = TempDir::new("mma_test_mmap_null");
     let path = dir.join("nullable.arrow");
 
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     let (loaded, _handle) = read_arrow_ipc_mmap(&path).unwrap();
 
     // Verify nullable columns preserved via the raw column (Array trait)
@@ -395,24 +395,26 @@ fn truncation_lengths(total_len: usize) -> Vec<usize> {
 fn truncation_sweep_heap_reader_never_panics() {
     let batch = make_test_batch(&[1, 2, 3, 4, 5]);
     let dir = TempDir::new("mma_test_crash_trunc_heap");
-    let valid_path = dir.join("valid.arrow");
-    write_arrow_ipc(&valid_path, &batch).unwrap();
-    let full_bytes = fs::read(&valid_path).unwrap();
+    for layout in [Ipc::Mapped, Ipc::Compressed] {
+        let valid_path = dir.join("valid.arrow");
+        layout.write(&valid_path, &batch).unwrap();
+        let full_bytes = fs::read(&valid_path).unwrap();
 
-    for len in truncation_lengths(full_bytes.len()) {
-        let path = dir.join(format!("trunc_{len}.arrow"));
-        fs::write(&path, &full_bytes[..len]).unwrap();
+        for len in truncation_lengths(full_bytes.len()) {
+            let path = dir.join(format!("trunc_{len}.arrow"));
+            fs::write(&path, &full_bytes[..len]).unwrap();
 
-        let result = panic::catch_unwind(AssertUnwindSafe(|| read_arrow_ipc(&path)));
-        assert!(
-            result.is_ok(),
-            "read_arrow_ipc panicked at truncation len {len}"
-        );
-        assert!(
-            result.unwrap().is_err(),
-            "read_arrow_ipc must Err on truncated file (len {len} of {})",
-            full_bytes.len()
-        );
+            let result = panic::catch_unwind(AssertUnwindSafe(|| read_arrow_ipc(&path)));
+            assert!(
+                result.is_ok(),
+                "read_arrow_ipc panicked at truncation len {len}"
+            );
+            assert!(
+                result.unwrap().is_err(),
+                "read_arrow_ipc must Err on truncated file (len {len} of {})",
+                full_bytes.len()
+            );
+        }
     }
 }
 
@@ -421,7 +423,7 @@ fn truncation_sweep_mmap_reader_never_panics() {
     let batch = make_test_batch(&[1, 2, 3, 4, 5]);
     let dir = TempDir::new("mma_test_crash_trunc_mmap");
     let valid_path = dir.join("valid.arrow");
-    write_arrow_ipc(&valid_path, &batch).unwrap();
+    Ipc::Mapped.write(&valid_path, &batch).unwrap();
     let full_bytes = fs::read(&valid_path).unwrap();
 
     for len in truncation_lengths(full_bytes.len()) {
@@ -465,7 +467,7 @@ fn garbage_bytes_heap_and_mmap_no_panic() {
     let batch = make_test_batch(&[1, 2, 3]);
     let dir = TempDir::new("mma_test_crash_garbage");
     let valid_path = dir.join("valid.arrow");
-    write_arrow_ipc(&valid_path, &batch).unwrap();
+    Ipc::Mapped.write(&valid_path, &batch).unwrap();
     let mut valid_bytes = fs::read(&valid_path).unwrap();
     let tail_start = valid_bytes.len().saturating_sub(100);
     for b in &mut valid_bytes[tail_start..] {
@@ -508,7 +510,7 @@ fn footer_region_corruption_does_not_panic() {
     let batch = make_test_batch(&[1, 2, 3]);
     let dir = TempDir::new("mma_test_crash_footer");
     let valid_path = dir.join("valid.arrow");
-    write_arrow_ipc(&valid_path, &batch).unwrap();
+    Ipc::Mapped.write(&valid_path, &batch).unwrap();
     let full_bytes = fs::read(&valid_path).unwrap();
 
     let len = full_bytes.len();
@@ -540,7 +542,7 @@ fn footer_region_corruption_does_not_panic() {
 fn atomic_write_leaves_no_tmp_on_success() {
     let dir = TempDir::new("mma_test_atomic_no_tmp");
     let path = dir.join("dest.arrow");
-    write_arrow_ipc(&path, &make_test_batch(&[1])).unwrap();
+    Ipc::Mapped.write(&path, &make_test_batch(&[1])).unwrap();
     assert!(path.exists());
     assert!(!dir.join("dest.tmp").exists());
 }
@@ -564,7 +566,7 @@ fn atomic_write_failure_leaves_dest_unchanged() {
     let path = dir.join("dest.arrow");
 
     let batch = make_test_batch(&[1, 2, 3]);
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     let before = fs::read(&path).unwrap();
 
     let err_result = atomic_write(&path, |_file| {
@@ -590,7 +592,7 @@ fn atomic_write_failure_leaves_tmp_file_behind() {
     let path = dir.join("dest.arrow");
 
     let batch = make_test_batch(&[1]);
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
 
     let err_result = atomic_write(&path, |_file| {
         Err(AppError("simulated write failure".into()))
@@ -614,7 +616,7 @@ fn stale_tmp_sibling_does_not_affect_reads() {
     let tmp_path = path.with_extension("tmp");
 
     let batch = make_test_batch(&[1, 2]);
-    write_arrow_ipc(&path, &batch).unwrap();
+    Ipc::Mapped.write(&path, &batch).unwrap();
     fs::write(&tmp_path, vec![0xABu8; 64]).unwrap();
 
     let heap = read_arrow_ipc(&path).unwrap();
@@ -629,7 +631,7 @@ fn overwrite_after_failed_write_preserves_data_then_succeeds() {
     let path = dir.join("seq.arrow");
 
     let original = make_test_batch(&[1, 2, 3]);
-    write_arrow_ipc(&path, &original).unwrap();
+    Ipc::Mapped.write(&path, &original).unwrap();
 
     let err_result = atomic_write(&path, |_file| {
         Err(AppError("simulated write failure".into()))
@@ -644,7 +646,7 @@ fn overwrite_after_failed_write_preserves_data_then_succeeds() {
     );
 
     let replacement = make_test_batch(&[10, 20, 30, 40]);
-    write_arrow_ipc(&path, &replacement).unwrap();
+    Ipc::Mapped.write(&path, &replacement).unwrap();
     let updated = read_arrow_ipc(&path).unwrap();
     assert_eq!(
         updated.num_rows(),
@@ -1162,7 +1164,7 @@ fn v28_keeps_a_stored_undo_step_readable_under_its_renamed_column() {
     let before = MIGRATIONS.iter().position(|(v, _)| *v == 28).unwrap();
     apply_prefix(&conn, before);
     insert_map(&conn, "m", "n");
-    let blob = arrow::arrow_ipc_bytes(&arrow::delta_to_batch(&[], &[])).unwrap();
+    let blob = Ipc::Mapped.bytes(&arrow::delta_to_batch(&[], &[])).unwrap();
     let parts = serde_json::json!({
         "piles": { "tags": { "added": [[1, { "id": 1, "name": "a" }]], "removed": [], "updated": [] } },
         "defs": { "added": [], "removed": [], "updated": [] },

@@ -122,7 +122,7 @@ fn write_map_to_db(
     }
 
     let batch = arrow::locations_to_batch(&map.locations);
-    arrow::write_arrow_ipc(arrow_path, &batch)?;
+    arrow::Ipc::Mapped.write(arrow_path, &batch)?;
 
     let tx = conn.unchecked_transaction()?;
 

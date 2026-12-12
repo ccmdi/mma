@@ -257,7 +257,9 @@ fn a_stored_step_whose_settings_spell_an_alias_as_a_bare_tag_id_loads() {
         "INSERT INTO edit_entries (map_id, seq, stack, max_id, entry, parts)
          VALUES ('m', 0, 0, 0, ?1, ?2)",
         rusqlite::params![
-            arrow::arrow_ipc_bytes(&arrow::delta_to_batch(&[], &[])).unwrap(),
+            arrow::Ipc::Compressed
+                .bytes(&arrow::delta_to_batch(&[], &[]))
+                .unwrap(),
             parts
         ],
     )

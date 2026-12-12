@@ -5,7 +5,8 @@ use crate::store::arrow::migrate;
 use crate::store::storage::atomic_write;
 use crate::types::{AppError, AppResult};
 use arrow_ipc::reader::FileReader;
-use arrow_ipc::writer::FileWriter;
+use arrow_ipc::writer::{FileWriter, IpcWriteOptions};
+use arrow_ipc::CompressionType;
 use arrow_select::concat;
 use std::fs::File;
 use std::io::{BufWriter, Cursor, Read, Seek, Write};
@@ -14,29 +15,52 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
 
-/// Atomically write a RecordBatch to an Arrow IPC file.
-///
-/// Uses a 1 MB `BufWriter` (unbuffered writes are ~15x slower on Windows).
-/// The write targets a `.tmp` sibling then renames, so readers never see
-/// a partial file.
-pub(crate) fn write_arrow_ipc(path: &Path, batch: &RecordBatch) -> AppResult<()> {
-    atomic_write(path, |file| {
-        write_ipc(BufWriter::with_capacity(1 << 20, file), batch)
-    })
+/// How an Arrow IPC file holds its buffers.
+#[derive(Clone, Copy)]
+pub(crate) enum Ipc {
+    /// As they lie in memory, so a memory map reads the file in place: a map's base.
+    Mapped,
+    /// ZSTD-compressed once the batch reaches [`COMPRESSED_FROM`] bytes, for what is read
+    /// whole: commits, the uncommitted delta, undo steps.
+    Compressed,
 }
 
-/// A RecordBatch as the bytes of an Arrow IPC file.
-pub(crate) fn arrow_ipc_bytes(batch: &RecordBatch) -> AppResult<Vec<u8>> {
-    let mut bytes = Vec::new();
-    write_ipc(&mut bytes, batch)?;
-    Ok(bytes)
-}
+/// Arrow sets up a ZSTD encoder for every buffer, about 5 ms a file, which a smaller batch
+/// does not earn back in space.
+const COMPRESSED_FROM: usize = 64 * 1024;
 
-fn write_ipc(out: impl Write, batch: &RecordBatch) -> AppResult<()> {
-    let mut writer = FileWriter::try_new(out, &batch.schema())?;
-    writer.write(batch)?;
-    writer.finish()?;
-    Ok(())
+impl Ipc {
+    /// Atomically write a RecordBatch to an Arrow IPC file.
+    ///
+    /// Uses a 1 MB `BufWriter` (unbuffered writes are ~15x slower on Windows).
+    /// The write targets a `.tmp` sibling then renames, so readers never see
+    /// a partial file.
+    pub(crate) fn write(self, path: &Path, batch: &RecordBatch) -> AppResult<()> {
+        atomic_write(path, |file| {
+            self.encode(BufWriter::with_capacity(1 << 20, file), batch)
+        })
+    }
+
+    /// A RecordBatch as the bytes of an Arrow IPC file.
+    pub(crate) fn bytes(self, batch: &RecordBatch) -> AppResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.encode(&mut bytes, batch)?;
+        Ok(bytes)
+    }
+
+    fn encode(self, out: impl Write, batch: &RecordBatch) -> AppResult<()> {
+        let compression = match self {
+            Ipc::Mapped => None,
+            Ipc::Compressed => {
+                (batch.get_array_memory_size() >= COMPRESSED_FROM).then_some(CompressionType::ZSTD)
+            }
+        };
+        let options = IpcWriteOptions::default().try_with_compression(compression)?;
+        let mut writer = FileWriter::try_new_with_options(out, &batch.schema(), options)?;
+        writer.write(batch)?;
+        writer.finish()?;
+        Ok(())
+    }
 }
 
 /// Read an Arrow IPC file into a single RecordBatch.
@@ -153,3 +177,7 @@ pub(crate) fn read_arrow_ipc_mmap(path: &Path) -> AppResult<(RecordBatch, MmapHa
         Ok((migrate::migrate(merged)?, MmapHandle { _buffer: buffer }))
     }
 }
+
+#[cfg(test)]
+#[path = "io.test.rs"]
+mod tests;

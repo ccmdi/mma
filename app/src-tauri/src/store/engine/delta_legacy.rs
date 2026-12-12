@@ -112,7 +112,7 @@ fn write_converted(delta_path: &Path, base_path: &Path, old: MsgpackDelta) -> Ap
         removed: old.dead_ids.into_iter().collect(),
         updated: old.patches.into_iter().map(|l| (l.id, l)).collect(),
     };
-    arrow::write_arrow_ipc(delta_path, &overlay.to_delta(base.as_ref()))
+    arrow::Ipc::Compressed.write(delta_path, &overlay.to_delta(base.as_ref()))
 }
 
 #[cfg(test)]
