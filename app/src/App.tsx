@@ -3,6 +3,7 @@ import type { ComponentType, CSSProperties } from "react";
 import { Maps } from "@/store/maps";
 import { Store } from "@/store/store";
 import { appWindow, closeAndDestroy, hasWindowHost } from "@/lib/window";
+import { isWeb } from "@/lib/util/util";
 import {
 	useTargetMapId,
 	useManualChapter,
@@ -123,6 +124,18 @@ function zoomStep(current: number, dir: 1 | -1): number {
 	return next ?? current;
 }
 
+function AppZoom() {
+	const appZoom = useSetting("appZoom");
+	useEffect(() => {
+		if (hasWindowHost) void getCurrentWebview().setZoom(appZoom);
+	}, [appZoom]);
+	const zoomKeys = { enableInInputs: true };
+	useHotkey(useBinding("zoomAppIn"), () => setSetting("appZoom", zoomStep(appZoom, 1)), zoomKeys);
+	useHotkey(useBinding("zoomAppOut"), () => setSetting("appZoom", zoomStep(appZoom, -1)), zoomKeys);
+	useHotkey(useBinding("resetAppZoom"), () => setSetting("appZoom", 1), zoomKeys);
+	return null;
+}
+
 /** Floating UI shared by both window roles: settings/plugins gears, update pill, and the
  *  app-level dialogs. Hidden by App while a window is self-destructing. */
 function AppChrome() {
@@ -162,14 +175,6 @@ function AppChrome() {
 	useHotkey(useBinding("openManualSearch"), () => setManualSearchOpen((v) => !v));
 	useHotkey(useBinding("toggleSettings"), () => setShowSettings((v) => !v));
 	useHotkey(useBinding("togglePlugins"), () => setShowPlugins((v) => !v));
-	const appZoom = useSetting("appZoom");
-	useEffect(() => {
-		if (hasWindowHost) void getCurrentWebview().setZoom(appZoom);
-	}, [appZoom]);
-	const zoomKeys = { enableInInputs: true };
-	useHotkey(useBinding("zoomAppIn"), () => setSetting("appZoom", zoomStep(appZoom, 1)), zoomKeys);
-	useHotkey(useBinding("zoomAppOut"), () => setSetting("appZoom", zoomStep(appZoom, -1)), zoomKeys);
-	useHotkey(useBinding("resetAppZoom"), () => setSetting("appZoom", 1), zoomKeys);
 	useHotkey(useBinding("closeMap"), () => {
 		if (map) void leaveToList();
 	});
@@ -179,6 +184,7 @@ function AppChrome() {
 
 	return (
 		<>
+			{!isWeb() && <AppZoom />}
 			{isMapList && !showSettings && !showPlugins && (
 				<div className="bottom-bar bottom-bar--left popover-surface">
 					<IconButton

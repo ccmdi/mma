@@ -96,11 +96,6 @@ async function boot() {
 		cmd.storeCloseMap().catch(() => {});
 	});
 
-	document.addEventListener("keydown", (e) => {
-		if (e.key === "F11") {
-			void appWindow.isFullscreen().then((fs) => appWindow.setFullscreen(!fs));
-		}
-	});
 	ownWebviewInput();
 
 	root.render(<App />);

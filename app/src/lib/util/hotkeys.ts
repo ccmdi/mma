@@ -4,6 +4,7 @@ import { getLocal, setLocal, reloadLocal } from "@/lib/hooks/useLocalStorage";
 import { msg, t, type MessageParams } from "@/lib/i18n";
 import { formatDistance } from "@/lib/util/format";
 import { StreetView } from "@/lib/sv/streetView";
+import { isWeb } from "@/lib/util/util";
 
 const QUICKTAG_SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 type QuicktagSlot = (typeof QUICKTAG_SLOTS)[number];
@@ -12,6 +13,7 @@ type QuicktagSlot = (typeof QUICKTAG_SLOTS)[number];
  *  quicktag slots. Command-level bindings are keyed by registry id (string). */
 export type HotkeyAction =
 	| (typeof STATIC_HOTKEY_DEFS)[number]["action"]
+	| (typeof APP_ZOOM_HOTKEY_DEFS)[number]["action"]
 	| `quicktag${QuicktagSlot}`;
 
 export type HotkeyGroup =
@@ -73,24 +75,6 @@ const STATIC_HOTKEY_DEFS = [
 		label: msg("Close map"),
 		group: msg("Global"),
 		defaultBinding: "Mod+Shift+w",
-	},
-	{
-		action: "zoomAppIn",
-		label: msg("Zoom the app in"),
-		group: msg("Global"),
-		defaultBinding: "Mod+plus",
-	},
-	{
-		action: "zoomAppOut",
-		label: msg("Zoom the app out"),
-		group: msg("Global"),
-		defaultBinding: "Mod+-",
-	},
-	{
-		action: "resetAppZoom",
-		label: msg("Reset app zoom"),
-		group: msg("Global"),
-		defaultBinding: "Mod+0",
 	},
 	{
 		action: "locationSave",
@@ -392,6 +376,28 @@ const STATIC_HOTKEY_DEFS = [
 	},
 ] as const satisfies readonly (Omit<HotkeyDef, "action"> & { action: string })[];
 
+// The desktop window's zoom; a browser keeps these keys for its own.
+const APP_ZOOM_HOTKEY_DEFS = [
+	{
+		action: "zoomAppIn",
+		label: msg("Zoom the app in"),
+		group: msg("Global"),
+		defaultBinding: "Mod+plus",
+	},
+	{
+		action: "zoomAppOut",
+		label: msg("Zoom the app out"),
+		group: msg("Global"),
+		defaultBinding: "Mod+-",
+	},
+	{
+		action: "resetAppZoom",
+		label: msg("Reset app zoom"),
+		group: msg("Global"),
+		defaultBinding: "Mod+0",
+	},
+] as const satisfies readonly (Omit<HotkeyDef, "action"> & { action: string })[];
+
 // Spelled out rather than built from a template: the extractor only sees plain literals, so an
 // interpolated `msg(\`Quick-tag slot ${n}\`)` would silently contribute nothing to the catalog.
 const QUICKTAG_LABELS: Record<QuicktagSlot, string> = {
@@ -408,6 +414,7 @@ const QUICKTAG_LABELS: Record<QuicktagSlot, string> = {
 
 const RAW_HOTKEY_DEFS: HotkeyDef[] = [
 	...STATIC_HOTKEY_DEFS,
+	...APP_ZOOM_HOTKEY_DEFS,
 	...QUICKTAG_SLOTS.map((n): HotkeyDef => ({
 		action: `quicktag${n}`,
 		label: QUICKTAG_LABELS[n],
@@ -424,7 +431,10 @@ export function getAllBindings(): HotkeyDef[] {
 		group: msg("Commands"),
 		defaultBinding: cmd.defaultBinding ?? "",
 	}));
-	return [...commandDefs, ...RAW_HOTKEY_DEFS];
+	const raw = isWeb()
+		? RAW_HOTKEY_DEFS.filter((d) => !APP_ZOOM_HOTKEY_DEFS.some((z) => z.action === d.action))
+		: RAW_HOTKEY_DEFS;
+	return [...commandDefs, ...raw];
 }
 
 const STORAGE_KEY = "hotkeyOverrides";

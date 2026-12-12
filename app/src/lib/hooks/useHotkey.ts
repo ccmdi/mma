@@ -1,6 +1,8 @@
 import { useEffect, useRef, useMemo, useCallback, useEffectEvent } from "react";
 import { getCommands, runCommand } from "@/store/commands";
 import { getBinding } from "@/lib/util/hotkeys";
+import { isWeb } from "@/lib/util/util";
+import { appWindow } from "@/lib/window";
 
 const IS_MAC = /Mac|iPod|iPhone|iPad/i.test(navigator.platform);
 
@@ -267,9 +269,12 @@ function webviewKeepsKey(e: KeyboardEvent): boolean {
 	return mod && !e.altKey && (key === "c" || key === "a" || key === "v");
 }
 
-/** The app owns every shortcut, the context menu and the mouse back/forward buttons: anything
- *  no binding claimed does nothing, whatever the webview would have done. Install once at startup. */
+/** In the desktop app, keys no binding claims, the context menu and mouse back/forward do nothing; F11 toggles the window's fullscreen. */
 export function ownWebviewInput(): void {
+	if (isWeb()) return;
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "F11") void appWindow.isFullscreen().then((fs) => appWindow.setFullscreen(!fs));
+	});
 	window.addEventListener("keydown", (e) => {
 		if (!e.defaultPrevented && !webviewKeepsKey(e)) e.preventDefault();
 	});
