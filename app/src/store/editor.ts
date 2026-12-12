@@ -97,6 +97,7 @@ const inert: Draft = { edit: async () => null, save: async () => null };
 
 function draftOf(open: Opening): Draft {
 	const { id, layer } = open;
+	const reenrich = lifetime.bind(() => enrichDraft(open));
 	const edit = async (patch: DraftPatch | ((location: Location) => DraftPatch)) => {
 		const { invalidated } = await layer.edit(async (read) => {
 			const [location] = await read(
@@ -106,7 +107,7 @@ function draftOf(open: Opening): Draft {
 			if (!location) return [];
 			return [{ put: { ...(typeof patch === "function" ? patch(location) : patch), id } }];
 		});
-		if (invalidated.length > 0) enrichDraft(open);
+		if (invalidated.length > 0) reenrich();
 		await Editor.refresh();
 	};
 	const save = async (patch: DraftPatch) => {
@@ -155,8 +156,7 @@ function enrichDraft(open: Opening): void {
 				resolve: false,
 				signal,
 				onPartial: (rows) => {
-					const location = rows.find((row) => row.id === open.id);
-					if (location && !signal.aborted) void refreshes.replace(() => ({ open, location }));
+					if (rows.some((row) => row.id === open.id)) void Editor.refresh();
 				},
 			},
 		),
@@ -173,6 +173,17 @@ async function opening(
 		kind: "opening",
 		opening: { id, location, spawn: location, origin, layer: layer ?? (await Layer.open()) },
 	};
+}
+
+/** A map location's opening, or the duplicate-resolution panel when 2+ locations stand within 2m of it. */
+async function spot(loc: Location): Promise<Opened> {
+	const nearby = await Query.read(
+		{ type: "Nearby", selection: null, lat: loc.lat, lng: loc.lng, radiusM: 2.0 },
+		{ kind: "locations" },
+	);
+	return nearby.length >= 2
+		? { kind: "duplicates", locations: nearby }
+		: opening(loc.id, loc, "map");
 }
 
 /** Prepare a copy while keeping the import or seen record unchanged. */
@@ -277,16 +288,17 @@ export const Editor = {
 			const loc = await Editor.resolve(target);
 			t.step("ipc");
 			if (!loc) return null;
-			if (checkDuplicates) {
-				const nearby = await Query.read(
-					{ type: "Nearby", selection: null, lat: loc.lat, lng: loc.lng, radiusM: 2.0 },
-					{ kind: "locations" },
-				);
-				if (nearby.length >= 2) return { kind: "duplicates", locations: nearby };
-			}
-			return opening(locId(target), loc, "map");
+			return checkDuplicates ? spot(loc) : opening(locId(target), loc, "map");
 		});
 		t.end();
+	},
+	/** Open the location `work` resolves to, as `open` does, unless another opening or a close
+	 *  starts first: `work`'s signal then aborts and nothing opens. @unstable */
+	openFrom: async (work: (signal: AbortSignal) => Promise<Location | null>): Promise<void> => {
+		await openings.replace(async (signal) => {
+			const location = await work(signal);
+			return location && spot(location);
+		});
 	},
 	/** Close the open location and return to the pane it was opened from. */
 	close: () => {

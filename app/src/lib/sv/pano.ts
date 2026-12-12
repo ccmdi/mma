@@ -53,6 +53,7 @@ class Viewer {
 	private readonly options = panoDisplayOptions(getSettings());
 	private native: google.maps.StreetViewPanorama | undefined;
 	private readonly moves = latest<string | null>();
+	private arrive = this.moves.bind(() => this.emit("loaded"));
 	private activeTurn: { target: LocationPOV; stop: () => void } | null = null;
 	private readonly jumpsAhead = serial();
 	private readonly subscribers: Record<PanoEvent, Set<() => void>> = {
@@ -337,6 +338,7 @@ class Viewer {
 	};
 
 	private move = (to: PanoDestination, frame?: Partial<LocationPOV>) => {
+		this.arrive = this.moves.bind(() => this.emit("loaded"));
 		if (typeof to === "string") this.viewer.setPano(to);
 		else this.viewer.setPosition(to);
 		if (frame) this.write(frame);
@@ -377,7 +379,7 @@ class Viewer {
 			}
 		}
 		for (const fn of [...this.subscribers[event]]) fn();
-		if (event === "status_changed" && this.isLoaded) this.emit("loaded");
+		if (event === "status_changed" && this.isLoaded) this.arrive();
 	};
 
 	private clearViewer = () => {
@@ -389,7 +391,8 @@ class Viewer {
 		this.native = undefined;
 	};
 
-	/** Listen across viewer rebuilds; loaded also fires when showing a pano already on screen. */
+	/** Listen across viewer rebuilds; loaded fires for each pano that loads, never for one a newer
+	 *  show has replaced, and also when showing a pano already on screen. */
 	on = (event: PanoEvent, fn: () => void): (() => void) => {
 		this.subscribers[event].add(fn);
 		return () => {

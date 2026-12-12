@@ -100,34 +100,35 @@ export async function createLocationAtLatLng(
 	lng: number,
 	zoom: number,
 	opts?: { container?: HTMLElement | null },
-): Promise<Location | null> {
+): Promise<void> {
 	const area = Editor.get().workArea;
-	if (area === "plugin" || area === "import" || area === "diff") return null;
-	if (Editor.get().open?.origin === "import") return null;
+	if (area === "plugin" || area === "import" || area === "diff") return;
+	if (Editor.get().open?.origin === "import") return;
 
 	const tr = trace("add");
 	const ms = Store.get().map?.settings;
-	const loc = await StreetView.lookup(lat, lng, zoom, {
-		preferOfficial: ms?.preferOfficial,
-		onlyOfficial: ms?.onlyOfficial,
-		pointAlongRoad: ms?.pointAlongRoad,
-		preferDirection: ms?.preferDirection,
-		defaultPanoId: ms?.defaultPanoId,
-		preferHigherQuality: ms?.preferHigherQuality,
-		minRadius: ms?.searchRadius ?? undefined,
+	await Editor.openFrom(async (signal) => {
+		const loc = await StreetView.lookup(lat, lng, zoom, {
+			preferOfficial: ms?.preferOfficial,
+			onlyOfficial: ms?.onlyOfficial,
+			pointAlongRoad: ms?.pointAlongRoad,
+			preferDirection: ms?.preferDirection,
+			defaultPanoId: ms?.defaultPanoId,
+			preferHigherQuality: ms?.preferHigherQuality,
+			minRadius: ms?.searchRadius ?? undefined,
+		});
+		if (signal.aborted) return null;
+		if (!loc) {
+			if (opts?.container) toast(t("No coverage found at this location."), 1500, opts.container);
+			return null;
+		}
+		tr.step("lookup");
+		const [id] = await Location.add([loc]);
+		tr.step("addLocations");
+		return { ...loc, id };
 	});
-	if (!loc) {
-		if (opts?.container) toast(t("No coverage found at this location."), 1500, opts.container);
-		return null;
-	}
-	tr.step("lookup");
-	const [id] = await Location.add([loc]);
-	const added = { ...loc, id };
-	tr.step("addLocations");
-	await Editor.open(added);
 	tr.step("openLocation");
 	tr.end();
-	return added;
 }
 
 // Capabilities a map surface grants its click pipeline. Behavior only — UI lives in the

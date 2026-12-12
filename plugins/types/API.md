@@ -1319,6 +1319,19 @@ Editor.openDuplicate(loc: Location): Promise<void>
 
 Open one location from the duplicate-resolution panel in the editor.
 
+#### Editor.openFrom
+
+`unstable` · unreleased
+
+```ts
+Editor.openFrom(
+  work: (signal: AbortSignal) => Promise<Location | null>,
+): Promise<void>
+```
+
+Open the location `work` resolves to, as `open` does, unless another opening or a close
+starts first: `work`'s signal then aborts and nothing opens.
+
 #### Editor.openImport
 
 `unstable` · since v0.12.0
@@ -7162,7 +7175,8 @@ Borrow the viewer container until released; the newest mount wins.
 Pano.on(event: PanoEvent, fn: () => void): () => void
 ```
 
-Listen across viewer rebuilds; loaded also fires when showing a pano already on screen.
+Listen across viewer rebuilds; loaded fires for each pano that loads, never for one a newer
+show has replaced, and also when showing a pano already on screen.
 
 #### Pano.panoId
 

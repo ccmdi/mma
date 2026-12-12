@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
 	panoId: "A",
 	editError: null as Error | null,
 	invalidated: [] as string[],
+	extra: new Map<number, unknown>(),
 	runs: [] as {
 		target: unknown;
 		signal: AbortSignal;
@@ -67,7 +68,14 @@ vi.mock("@/lib/commands", async () => ({
 						kind: "inline",
 						locations: ids
 							.filter((id) => !h.missing.has(id))
-							.map((id) => ({ id, lat, lng: 0, tags: [], panoId: h.panoId })),
+							.map((id) => ({
+								id,
+								lat,
+								lng: 0,
+								tags: [],
+								panoId: h.panoId,
+								extra: h.extra.get(id),
+							})),
 					},
 				};
 			},
@@ -84,7 +92,14 @@ vi.mock("@/lib/sv/providers", async (actual) => ({
 			onPartial?: (rows: Record<string, unknown>[]) => void;
 		},
 	) => {
-		h.runs.push({ target: opts.on, signal: opts.signal, onPartial: opts.onPartial });
+		h.runs.push({
+			target: opts.on,
+			signal: opts.signal,
+			onPartial: (rows) => {
+				for (const row of rows) h.extra.set(row.id as number, row.extra);
+				opts.onPartial?.(rows);
+			},
+		});
 		return new Promise(() => {});
 	},
 }));
@@ -126,6 +141,7 @@ beforeEach(() => {
 	h.lat = 0;
 	h.edits = 0;
 	h.invalidated = [];
+	h.extra.clear();
 	h.editError = null;
 	h.panoId = "A";
 	h.runs = [];
@@ -524,6 +540,44 @@ describe("editor-owned enrichment", () => {
 		]);
 		await vi.waitUntil(() => Editor.get().open?.location.extra?.imageDate === "2012-08");
 		expect(h.runs[0].signal.aborted).toBe(false);
+	});
+	it("an earlier opening's enrichment that arrives after a newer opening never brings it back", async () => {
+		settings();
+		await Editor.open(7);
+		await Editor.open(8);
+		await vi.waitUntil(() => h.runs.length === 2);
+		const shown: (number | undefined)[] = [];
+		const off = subscribe("editor:changed", () => shown.push(Editor.get().open?.id));
+		const row = (id: number, imageDate: string) => ({
+			id,
+			lat: 0,
+			lng: 0,
+			tags: [],
+			panoId: "A",
+			extra: { imageDate },
+		});
+		h.runs[1].onPartial?.([row(8, "2020-01")]);
+		h.runs[0].onPartial?.([row(7, "2012-08")]);
+		await vi.waitUntil(() => Editor.get().open?.location.extra?.imageDate === "2020-01");
+		off();
+		expect(shown.length).toBeGreaterThan(0);
+		expect(shown.every((id) => id === 8)).toBe(true);
+		expect(Editor.get().open?.location.extra?.imageDate).toBe("2020-01");
+	});
+	it("a draft edit that lands after its opening ended starts no enrichment for it", async () => {
+		settings();
+		await Editor.open(7);
+		await vi.waitUntil(() => h.runs.length === 1);
+		let release!: () => void;
+		h.held.set(7, new Promise((resolve) => (release = resolve)));
+		h.invalidated = ["imageDate"];
+		const editing = Editor.draft().edit({ panoId: "B" });
+		await Editor.open(8);
+		await vi.waitUntil(() => h.runs.length === 2);
+		release();
+		await editing;
+		expect(h.runs).toHaveLength(2);
+		expect(Editor.get().open?.id).toBe(8);
 	});
 	it("leaves saved writers to the engine when closing or switching openings", async () => {
 		settings();

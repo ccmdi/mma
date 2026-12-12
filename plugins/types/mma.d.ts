@@ -3878,6 +3878,9 @@ declare const Editor: {
      *  within 2m opens the duplicate-resolution panel instead. A later opening or closing
      *  supersedes one still loading. */
     open: (target: MaybeLocation, checkDuplicates?: boolean) => Promise<void>;
+    /** Open the location `work` resolves to, as `open` does, unless another opening or a close
+     *  starts first: `work`'s signal then aborts and nothing opens. @unstable */
+    openFrom: (work: (signal: AbortSignal) => Promise<Location | null>) => Promise<void>;
     /** Close the open location and return to the pane it was opened from. */
     close: () => void;
     /** Open one location from the duplicate-resolution panel in the editor. @unstable */
@@ -6025,6 +6028,7 @@ declare class Viewer {
     private readonly options;
     private native;
     private readonly moves;
+    private arrive;
     private activeTurn;
     private readonly jumpsAhead;
     private readonly subscribers;
@@ -6119,7 +6123,8 @@ declare class Viewer {
     private build;
     private emit;
     private clearViewer;
-    /** Listen across viewer rebuilds; loaded also fires when showing a pano already on screen. */
+    /** Listen across viewer rebuilds; loaded fires for each pano that loads, never for one a newer
+     *  show has replaced, and also when showing a pano already on screen. */
     on: (event: PanoEvent, fn: () => void) => (() => void);
     private reveal;
     private revealWhenReady;

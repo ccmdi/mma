@@ -589,6 +589,27 @@ describe("editor pano sessions", () => {
 		live().emit("status_changed");
 		expect(session.edit).toHaveBeenCalledTimes(2);
 	});
+
+	it("a newer opening never takes the load of the pano it replaced", async () => {
+		const { pano } = await freshPano();
+		live().status = "ZERO_RESULTS";
+		lookup.resolve.mockResolvedValueOnce(resolved("A"));
+		(await open(loc("A"), pano)).unmount();
+		const resolvingB = deferred<Pano | null>();
+		lookup.resolve.mockReturnValueOnce(resolvingB.promise);
+		const second = await open(loc("B"), pano);
+
+		live().status = "OK";
+		visit("A", 12, 34);
+		expect(session.edit).not.toHaveBeenCalled();
+
+		resolvingB.resolve(resolved("B"));
+		await act(async () => {});
+		visit("B", 56, 78);
+		expect(session.edit.mock.calls).toEqual([[{ panoId: "B", lat: 56, lng: 78 }]]);
+		expect(pano.trail).toEqual([{ id: "B", lat: 56, lng: 78 }]);
+		second.unmount();
+	});
 });
 
 describe("viewer readiness", () => {
