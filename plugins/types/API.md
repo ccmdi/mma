@@ -42,12 +42,12 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 **Unstable surfaces**
 
 - [Color](#color)
-- [Commands](#commands)
 - [Commit diff](#commit-diff)
 - [Download](#download)
 - [Import](#import)
 - [Jobs](#jobs)
 - [Layer](#layer)
+- [Lib / Commands](#lib--commands)
 - [Map host](#map-host)
 - [Movement](#movement)
 - [Pano](#pano)
@@ -60,6 +60,7 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 - [Selections](#selections)
 - [Selector pick](#selector-pick)
 - [Settings](#settings)
+- [Store / Commands](#store--commands)
 - [Street view](#street-view)
 - [Tauri](#tauri)
 - [Test api](#test-api)
@@ -5093,7 +5094,248 @@ textColorFor(bg: string): string
 
 Return "#000" or "#fff" for readable text on the given hex background.
 
-## Commands
+## Commit diff
+
+### CommitDiff
+
+`unstable` · since v0.12.0
+
+Uncommitted changes and their preview on the map.
+
+#### CommitDiff.begin
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.begin(commit: CommitInfo): Promise<void>
+```
+
+Fetch a commit's change and overlay its added/removed/updated locations on the map,
+temporarily replacing the regular markers.
+
+#### CommitDiff.end
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.end(): void
+```
+
+Leave commit-diff preview and restore the regular markers.
+
+#### CommitDiff.has
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.has(): boolean
+```
+
+Whether there are uncommitted changes (adds, removes, or updates).
+
+#### CommitDiff.positions
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.positions(locs: LatLng[]): Float32Array
+```
+
+Pack `[lng, lat]` pairs into an interleaved Float32Array.
+
+#### CommitDiff.preview
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.preview(): CommitDiffPreview | null
+```
+
+The current commit-diff preview, or null when not previewing.
+
+#### CommitDiff.reset
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.reset(): void
+```
+
+Clear commit-diff preview state.
+
+#### CommitDiff.use
+
+`unstable` · since v0.12.0
+
+```ts
+CommitDiff.use(): Counts
+```
+
+React hook: the uncommitted add/remove/modify counts.
+
+## Download
+
+### downloadBlob
+
+`unstable` · since v0.10.3
+
+```ts
+downloadBlob(blob: Blob, fileName: string): void
+```
+
+Trigger a browser download from an in-memory Blob.
+
+## Import
+
+### Import
+
+`unstable` · since v0.12.0
+
+Stage, preview, and confirm an import into the open map.
+
+#### Import.cancel
+
+`unstable` · since v0.12.0
+
+```ts
+Import.cancel(): void
+```
+
+Discard the staged import without committing.
+
+#### Import.confirm
+
+`unstable` · since v0.12.0
+
+```ts
+Import.confirm(
+  droppedFields: string[],
+  tagNames?: string[],
+  droppedTags?: string[],
+): Promise<EditorImportResult | null>
+```
+
+Import the staged file, dropping chosen fields and tags and applying bulk tags.
+
+#### Import.fromPath
+
+`unstable` · since v0.12.0
+
+```ts
+Import.fromPath(path: string): Promise<void>
+```
+
+Import from a file path.
+
+#### Import.paste
+
+`unstable` · since v0.12.0
+
+```ts
+Import.paste(text: string): Promise<void>
+```
+
+Stage pasted text for preview. Throws if no locations are found.
+
+#### Import.previewPositions
+
+`unstable` · since v0.12.0
+
+```ts
+Import.previewPositions(): Float32Array<ArrayBufferLike>
+```
+
+The preview marker positions for the staged import.
+
+#### Import.reset
+
+`unstable` · since v0.12.0
+
+```ts
+Import.reset(): void
+```
+
+Discard the staged import and its pending layer.
+
+#### Import.staging
+
+`unstable` · since v0.12.0
+
+```ts
+Import.staging(): ImportStaging | null
+```
+
+The current staged import, or null if none.
+
+## Jobs
+
+### cancelJobs
+
+`unstable` · since v0.10.7
+
+```ts
+cancelJobs(scope: JobScope): void
+```
+
+Cancel every live job of `scope` that can be cancelled. Owners observe their own
+abort and end their jobs; entries without a cancel are removed outright.
+
+### getJobs
+
+`unstable` · since v0.10.7
+
+```ts
+getJobs(): JobEntry[]
+```
+
+Live jobs, for the tray. Reference changes on every update.
+
+### registerJob
+
+`unstable` · since v0.10.7
+
+```ts
+registerJob(label: string, opts?: JobOpts): JobHandle
+```
+
+Register a long-running operation with the global job tray. The caller owns the
+work; the registry owns only its presentation and the cancel/reveal controls.
+
+### runJob
+
+`unstable` · since v0.10.7
+
+```ts
+runJob<R>(
+  label: string,
+  fn: (ctx: JobRunContext) => Promise<R>,
+  opts?: Omit<JobOpts, "cancel">,
+): Promise<Settled<R>>
+```
+
+Sugar for promise-shaped work: registers a job wired to an AbortController, reports
+through the handle, ends the job however `fn` settles, and resolves to how it settled.
+A failure also toasts.
+
+## Layer
+
+### Layer
+
+`unstable` · since v0.12.0
+
+A pending layer. Operations run in order; work still writing to a landed layer outlives close.
+
+#### Layer.open
+
+`unstable` · since v0.12.0
+
+```ts
+Layer.open(edits?: LocationEdits): Promise<Layer>
+```
+
+Create a layer and stage its first edits.
+
+## Lib / Commands
 
 ### cmd
 
@@ -6540,247 +6782,6 @@ cmd.writeTempFile(name: string, content: string): Promise<string>
 
 Write text to a temp file and return its path. `name` is a leaf filename
 (cannot contain path separators).
-
-## Commit diff
-
-### CommitDiff
-
-`unstable` · since v0.12.0
-
-Uncommitted changes and their preview on the map.
-
-#### CommitDiff.begin
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.begin(commit: CommitInfo): Promise<void>
-```
-
-Fetch a commit's change and overlay its added/removed/updated locations on the map,
-temporarily replacing the regular markers.
-
-#### CommitDiff.end
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.end(): void
-```
-
-Leave commit-diff preview and restore the regular markers.
-
-#### CommitDiff.has
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.has(): boolean
-```
-
-Whether there are uncommitted changes (adds, removes, or updates).
-
-#### CommitDiff.positions
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.positions(locs: LatLng[]): Float32Array
-```
-
-Pack `[lng, lat]` pairs into an interleaved Float32Array.
-
-#### CommitDiff.preview
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.preview(): CommitDiffPreview | null
-```
-
-The current commit-diff preview, or null when not previewing.
-
-#### CommitDiff.reset
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.reset(): void
-```
-
-Clear commit-diff preview state.
-
-#### CommitDiff.use
-
-`unstable` · since v0.12.0
-
-```ts
-CommitDiff.use(): Counts
-```
-
-React hook: the uncommitted add/remove/modify counts.
-
-## Download
-
-### downloadBlob
-
-`unstable` · since v0.10.3
-
-```ts
-downloadBlob(blob: Blob, fileName: string): void
-```
-
-Trigger a browser download from an in-memory Blob.
-
-## Import
-
-### Import
-
-`unstable` · since v0.12.0
-
-Stage, preview, and confirm an import into the open map.
-
-#### Import.cancel
-
-`unstable` · since v0.12.0
-
-```ts
-Import.cancel(): void
-```
-
-Discard the staged import without committing.
-
-#### Import.confirm
-
-`unstable` · since v0.12.0
-
-```ts
-Import.confirm(
-  droppedFields: string[],
-  tagNames?: string[],
-  droppedTags?: string[],
-): Promise<EditorImportResult | null>
-```
-
-Import the staged file, dropping chosen fields and tags and applying bulk tags.
-
-#### Import.fromPath
-
-`unstable` · since v0.12.0
-
-```ts
-Import.fromPath(path: string): Promise<void>
-```
-
-Import from a file path.
-
-#### Import.paste
-
-`unstable` · since v0.12.0
-
-```ts
-Import.paste(text: string): Promise<void>
-```
-
-Stage pasted text for preview. Throws if no locations are found.
-
-#### Import.previewPositions
-
-`unstable` · since v0.12.0
-
-```ts
-Import.previewPositions(): Float32Array<ArrayBufferLike>
-```
-
-The preview marker positions for the staged import.
-
-#### Import.reset
-
-`unstable` · since v0.12.0
-
-```ts
-Import.reset(): void
-```
-
-Discard the staged import and its pending layer.
-
-#### Import.staging
-
-`unstable` · since v0.12.0
-
-```ts
-Import.staging(): ImportStaging | null
-```
-
-The current staged import, or null if none.
-
-## Jobs
-
-### cancelJobs
-
-`unstable` · since v0.10.7
-
-```ts
-cancelJobs(scope: JobScope): void
-```
-
-Cancel every live job of `scope` that can be cancelled. Owners observe their own
-abort and end their jobs; entries without a cancel are removed outright.
-
-### getJobs
-
-`unstable` · since v0.10.7
-
-```ts
-getJobs(): JobEntry[]
-```
-
-Live jobs, for the tray. Reference changes on every update.
-
-### registerJob
-
-`unstable` · since v0.10.7
-
-```ts
-registerJob(label: string, opts?: JobOpts): JobHandle
-```
-
-Register a long-running operation with the global job tray. The caller owns the
-work; the registry owns only its presentation and the cancel/reveal controls.
-
-### runJob
-
-`unstable` · since v0.10.7
-
-```ts
-runJob<R>(
-  label: string,
-  fn: (ctx: JobRunContext) => Promise<R>,
-  opts?: Omit<JobOpts, "cancel">,
-): Promise<Settled<R>>
-```
-
-Sugar for promise-shaped work: registers a job wired to an AbortController, reports
-through the handle, ends the job however `fn` settles, and resolves to how it settled.
-A failure also toasts.
-
-## Layer
-
-### Layer
-
-`unstable` · since v0.12.0
-
-A pending layer. Operations run in order; work still writing to a landed layer outlives close.
-
-#### Layer.open
-
-`unstable` · since v0.12.0
-
-```ts
-Layer.open(edits?: LocationEdits): Promise<Layer>
-```
-
-Create a layer and stage its first edits.
 
 ## Map host
 
@@ -9040,6 +9041,19 @@ useSettings(): AppSettings
 
 React hook: all settings, re-rendering on any change.
 
+## Store / Commands
+
+### registerCommand
+
+`unstable` · unreleased
+
+```ts
+registerCommand(command: Command): () => void
+```
+
+Add a command to the palette, where it can be pinned and bound to a key. Added from
+`activate`, it lasts until the plugin deactivates; the returned function removes it sooner.
+
 ## Street view
 
 ### StreetView
@@ -9387,7 +9401,7 @@ You can save it to the filesystem using [tauri-plugin-persisted-scope](https://g
 `unstable` · since v0.3.1
 
 ```ts
-shell: { Command: typeof Command }
+shell: { Command: typeof Command$1 }
 ```
 
 ## Test api

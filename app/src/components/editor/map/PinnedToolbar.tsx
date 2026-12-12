@@ -52,7 +52,12 @@ export function PinnedToolbar({
 		},
 	}));
 	useTracked(() =>
-		pinned.map((id) => (getCommand(id)?.enabled?.() === false ? "0" : "1")).join(""),
+		pinned
+			.map((id) => {
+				const command = getCommand(id);
+				return !command ? "-" : command.enabled?.() === false ? "0" : "1";
+			})
+			.join(""),
 	);
 
 	useDialog("inline-panel", (id) => {

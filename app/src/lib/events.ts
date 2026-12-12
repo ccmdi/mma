@@ -38,6 +38,8 @@ const EVENT_DEFS = {
 	"fullscreen:changed": event<void>(),
 	"plugins:changed": event<void>(),
 	/** @unstable */
+	"commands:changed": event<void>(),
+	/** @unstable */
 	"sync-links:changed": event<void>(),
 	/** @unstable */
 	"map-badges:changed": event<void>(),

@@ -52,7 +52,6 @@ import {
 	rgbToHex,
 	textColorFor,
 } from "@/lib/util/color";
-import { cmd } from "@/lib/commands";
 import { Commit } from "@/store/commit";
 import { CommitDiff } from "@/store/commitDiff";
 import { downloadBlob } from "@/lib/util/download";
@@ -198,6 +197,7 @@ import {
 	waitForGoogleMap,
 	waitForMapHost,
 } from "@/legacy";
+import { cmd } from "@/lib/commands";
 import { Location } from "@/store/location";
 import { MapHost } from "@/lib/map/mapHost";
 import { Maps } from "@/store/maps";
@@ -303,6 +303,7 @@ import {
 } from "@/store/settings";
 import { sidecar } from "@/plugins/sidecar";
 import { Store } from "@/store/store";
+import { registerCommand } from "@/store/commands";
 import { StreetView } from "@/lib/sv/streetView";
 import { Tag } from "@/store/tag";
 import {
@@ -477,10 +478,6 @@ type ColorApi = {
 	rgbToHex: typeof rgbToHex;
 	/** Return "#000" or "#fff" for readable text on the given hex background. @unstable */
 	textColorFor: typeof textColorFor;
-};
-type CommandsApi = {
-	/** Every backend command, typed. Any of them can change in a release. @unstable */
-	cmd: typeof cmd;
 };
 type CommitApi = {
 	/** Save and restore map versions. */
@@ -801,6 +798,10 @@ type LegacyApi = {
 	/** @deprecated v0.12.0. Use `MMA.MapHost.wait`. */
 	waitForMapHost: typeof waitForMapHost;
 };
+type Lib_CommandsApi = {
+	/** Every backend command, typed. Any of them can change in a release. @unstable */
+	cmd: typeof cmd;
+};
 type LocationApi = {
 	/** Add, update, remove, and inspect map locations. */
 	Location: typeof Location;
@@ -1062,6 +1063,12 @@ type StoreApi = {
 	/** Read and update the open map state. */
 	Store: typeof Store;
 };
+type Store_CommandsApi = {
+	/** Add a command to the palette, where it can be pinned and bound to a key. Added from
+	 *  `activate`, it lasts until the plugin deactivates; the returned function removes it sooner.
+	 * @unstable */
+	registerCommand: typeof registerCommand;
+};
 type StreetViewApi = {
 	/** Google Street View: coverage lookups and pano metadata, search radii, pinning locations to
 	 *  their panos and turning them along the road, links into Google Maps, and panorama
@@ -1189,7 +1196,6 @@ export interface MMA
 		AutosaveApi,
 		BindingsConstsApi,
 		ColorApi,
-		CommandsApi,
 		CommitApi,
 		CommitDiffApi,
 		DownloadApi,
@@ -1203,6 +1209,7 @@ export interface MMA
 		JobsApi,
 		LayerApi,
 		LegacyApi,
+		Lib_CommandsApi,
 		LocationApi,
 		MapHostApi,
 		MapsApi,
@@ -1226,6 +1233,7 @@ export interface MMA
 		SettingsApi,
 		SidecarApi,
 		StoreApi,
+		Store_CommandsApi,
 		StreetViewApi,
 		TagApi,
 		TagsApi,
@@ -1288,7 +1296,6 @@ const mma: MMA = {
 	rgbCss,
 	rgbToHex,
 	textColorFor,
-	cmd,
 	Commit,
 	CommitDiff,
 	downloadBlob,
@@ -1431,6 +1438,7 @@ const mma: MMA = {
 	usePluginState,
 	waitForGoogleMap,
 	waitForMapHost,
+	cmd,
 	Location,
 	MapHost,
 	Maps,
@@ -1529,6 +1537,7 @@ const mma: MMA = {
 	useSettings,
 	sidecar,
 	Store,
+	registerCommand,
 	StreetView,
 	Tag,
 	addPendingTag,

@@ -8,7 +8,7 @@ import { Layer as Layer$1, PickingInfo } from '@deck.gl/core';
 import * as maplibregl from 'maplibre-gl';
 import * as react from 'react';
 import { SetStateAction, ComponentType, ComponentPropsWithRef, ReactNode, ComponentProps, CSSProperties, ElementType, ReactElement } from 'react';
-import { Command } from '@tauri-apps/plugin-shell';
+import { Command as Command$1 } from '@tauri-apps/plugin-shell';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import * as _base_ui_components_react_dialog from '@base-ui-components/react/dialog';
 import { Dialog as Dialog$1 } from '@base-ui-components/react/dialog';
@@ -3420,10 +3420,6 @@ declare function rgbToHex(rgb: RGB): string;
 /** A label's color: a user override if set, else a deterministic color from its name. @api @unstable */
 declare function labelColor(name: string, overrides: Record<string, string>): string;
 
-export type Cmd = typeof commands;
-/** Every backend command, typed. Any of them can change in a release. @api @unstable */
-declare const cmd: Cmd;
-
 /** Save and restore map versions. @api */
 declare const Commit: {
     /** Commit all pending changes to the map's version history. Clears the undo stack. */
@@ -3433,6 +3429,10 @@ declare const Commit: {
     /** Restore a previous commit as a new revert commit and refresh the view. Clears undo/redo. @unstable */
     checkout: (commitId: string) => Promise<void>;
 };
+
+export type Cmd = typeof commands;
+/** Every backend command, typed. Any of them can change in a release. @api @unstable */
+declare const cmd: Cmd;
 
 /** @unstable */
 export type Digits = {
@@ -4296,6 +4296,8 @@ declare const EVENT_DEFS: {
     /** @unstable */
     "fullscreen:changed": void;
     "plugins:changed": void;
+    /** @unstable */
+    "commands:changed": void;
     /** @unstable */
     "sync-links:changed": void;
     /** @unstable */
@@ -6532,6 +6534,33 @@ declare function selectorForPick(choice: SelectorPick): Selector;
 declare function useSelectorPick(initial?: SelectorPick): SelectorPickController;
 
 /** @unstable */
+export type CommandGroup = "Map" | "Selections" | "Bulk Operations" | "Tags";
+/** @unstable */
+export interface CommandDef {
+    label: string;
+    /** An MDI icon path, shown in the palette and on the toolbar when pinned. */
+    icon?: string;
+    /** The palette section it is listed under. */
+    group: CommandGroup;
+    /** The key it runs on until the user rebinds it, such as `"Mod+Shift+r"`. */
+    defaultBinding?: string;
+    /** More words the palette search matches. */
+    aliases?: string[];
+    execute: () => unknown;
+    /** Greys the command out while it returns false. */
+    enabled?: () => boolean;
+}
+/** @unstable */
+export interface Command extends CommandDef {
+    /** Unique across the app and kept by pins and key bindings, so prefix it with your plugin's id. */
+    id: string;
+}
+/** Add a command to the palette, where it can be pinned and bound to a key. Added from
+ *  `activate`, it lasts until the plugin deactivates; the returned function removes it sooner.
+ *  @api @unstable */
+declare function registerCommand(command: Command): () => void;
+
+/** @unstable */
 declare function isOfficialPano(panoId: string): boolean;
 
 /** How a coordinate search runs: how far it reaches, which collections it searches, and
@@ -6678,7 +6707,7 @@ declare function displayTagName(name: string): string;
 /** @api @unstable */
 declare const shell: {
     /** @unstable */
-    Command: typeof Command;
+    Command: typeof Command$1;
 };
 /** @api @unstable */
 declare const dialog: {
@@ -7379,10 +7408,6 @@ export type ColorApi = {
     /** Return "#000" or "#fff" for readable text on the given hex background. @unstable */
     textColorFor: typeof textColorFor;
 };
-export type CommandsApi = {
-    /** Every backend command, typed. Any of them can change in a release. @unstable */
-    cmd: typeof cmd;
-};
 export type CommitApi = {
     /** Save and restore map versions. */
     Commit: typeof Commit;
@@ -7702,6 +7727,10 @@ export type LegacyApi = {
     /** @deprecated v0.12.0. Use `MMA.MapHost.wait`. */
     waitForMapHost: typeof waitForMapHost;
 };
+export type Lib_CommandsApi = {
+    /** Every backend command, typed. Any of them can change in a release. @unstable */
+    cmd: typeof cmd;
+};
 export type LocationApi = {
     /** Add, update, remove, and inspect map locations. */
     Location: typeof Location;
@@ -7963,6 +7992,12 @@ export type StoreApi = {
     /** Read and update the open map state. */
     Store: typeof Store;
 };
+export type Store_CommandsApi = {
+    /** Add a command to the palette, where it can be pinned and bound to a key. Added from
+     *  `activate`, it lasts until the plugin deactivates; the returned function removes it sooner.
+     * @unstable */
+    registerCommand: typeof registerCommand;
+};
 export type StreetViewApi = {
     /** Google Street View: coverage lookups and pano metadata, search radii, pinning locations to
      *  their panos and turning them along the road, links into Google Maps, and panorama
@@ -8083,7 +8118,7 @@ export type ValidationCategoriesApi = {
     validationCategory: typeof validationCategory;
 };
 /** The global `MMA` object (also `window.MMA`). */
-interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommandsApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
+interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, Lib_CommandsApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, Store_CommandsApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
 }
 
 declare global {
