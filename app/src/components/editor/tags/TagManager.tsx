@@ -4,7 +4,7 @@ import { Store } from "@/store/store";
 import { Tag } from "@/store/tag";
 import { Edit } from "@/store/edit";
 import type { Patch } from "@/types";
-import { HslColorPicker } from "react-colorful";
+import { HexColorInput, HexColorPicker } from "react-colorful";
 import type { TagSortMode } from "@/types";
 import type { Selector } from "@/types";
 import type { VirtualTag } from "@/bindings.gen";
@@ -24,7 +24,6 @@ import { Button } from "@/components/primitives/Button";
 import { IconButton } from "@/components/primitives/IconButton";
 import { mdiFileTreeOutline } from "@mdi/js";
 import { TextInput } from "@/components/primitives/TextInput";
-import { hexToHsl, hslToHex, type HSL } from "@/lib/util/color";
 import { TagPill } from "@/components/primitives/TagPill";
 import { useSetting, setSetting } from "@/store/settings";
 import { sortTagsByMode } from "@/lib/data/tags";
@@ -428,8 +427,7 @@ function EditTagDialog({
 }) {
 	const close = () => onOpenChange(false);
 	const [name, setName] = useState(tag.name);
-	const [hsl, setHsl] = useState(() => hexToHsl(tag.color));
-	const hexValue = hslToHex(hsl);
+	const [color, setColor] = useState(tag.color);
 	const [bindings, setBindings] = useMapSetting("keyBindings");
 	const [hotkey, setHotkey] = useState(() => getTagBindingKey(bindings ?? [], tag.id) ?? "");
 
@@ -444,7 +442,7 @@ function EditTagDialog({
 			newName !== tag.name &&
 			syncAliasSegments(aliases, [{ id: tag.id, oldName: tag.name, newName }]);
 		commit({
-			tags: [{ id: tag.id, name: newName, color: hexValue }],
+			tags: [{ id: tag.id, name: newName, color }],
 			...(synced ? { aliases: synced } : {}),
 		});
 		const cur = bindings ?? [];
@@ -467,7 +465,7 @@ function EditTagDialog({
 							autoFocus
 						/>
 					</div>
-					<TagColorFields hsl={hsl} onChange={setHsl} />
+					<TagColorFields color={color} onChange={setColor} />
 					<div className="edit-tag-modal__hotkey">
 						<span>{t("Hotkey:")}</span>
 						<HotkeyInput value={hotkey} onChange={setHotkey} />
@@ -507,23 +505,15 @@ function EditTagDialog({
 	);
 }
 
-function TagColorFields({ hsl, onChange }: { hsl: HSL; onChange: (hsl: HSL) => void }) {
+function TagColorFields({ color, onChange }: { color: string; onChange: (color: string) => void }) {
 	return (
 		<div className="edit-tag-modal__color">
 			<span>{t("Color:")}</span>
-			<TextInput
-				className="hex-color"
-				type="text"
-				value={hslToHex(hsl)}
-				onChange={(e) => {
-					const v = e.target.value;
-					if (/^#[0-9a-fA-F]{6}$/.test(v)) onChange(hexToHsl(v));
-				}}
-			/>
-			<HslColorPicker
+			<HexColorInput className="text-input hex-color" prefixed color={color} onChange={onChange} />
+			<HexColorPicker
 				className="edit-tag-modal__color-picker"
 				style={{ width: "100%" }}
-				color={hsl}
+				color={color}
 				onChange={onChange}
 			/>
 		</div>
@@ -559,13 +549,13 @@ function RecolorTagsDialog({
 	count,
 	onSave,
 }: DialogProps & { color: string; count: number; onSave: (color: string) => void }) {
-	const [hsl, setHsl] = useState(() => hexToHsl(color));
+	const [picked, setPicked] = useState(color);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent title={t({ one: "Recolor {n} tag", other: "Recolor {n} tags" }, { n: count })}>
-				<DialogForm onSubmit={() => onSave(hslToHex(hsl))}>
-					<TagColorFields hsl={hsl} onChange={setHsl} />
+				<DialogForm onSubmit={() => onSave(picked)}>
+					<TagColorFields color={picked} onChange={setPicked} />
 					<DialogActions cancel primary={{ label: t("Save") }} />
 				</DialogForm>
 			</DialogContent>
@@ -588,15 +578,14 @@ function VirtualTagDialog({
 	onSave: (color: string, newSegment: string) => void;
 	onReset: () => void;
 }) {
-	const [hsl, setHsl] = useState(() => hexToHsl(color ?? "#888888"));
-	const hexValue = hslToHex(hsl);
+	const [picked, setPicked] = useState(color ?? "#888888");
 	const segment = leafSegment(path);
 	const [name, setName] = useState(segment);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent title={t('Edit folder "{name}"', { name: segment })}>
-				<DialogForm onSubmit={() => onSave(hexValue, name.trim() || segment)}>
+				<DialogForm onSubmit={() => onSave(picked, name.trim() || segment)}>
 					<div>
 						{t("Rename:")}{" "}
 						<TextInput
@@ -606,7 +595,7 @@ function VirtualTagDialog({
 							autoFocus
 						/>
 					</div>
-					<TagColorFields hsl={hsl} onChange={setHsl} />
+					<TagColorFields color={picked} onChange={setPicked} />
 					<DialogActions
 						destructive={{ label: t("Reset"), onClick: onReset, disabled: color == null }}
 						primary={{ label: t("Save") }}
