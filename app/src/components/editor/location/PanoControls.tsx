@@ -34,8 +34,10 @@ import {
 	mdiCheck,
 	mdiContentCopy,
 	mdiImageFilterHdrOutline,
+	mdiLock,
 } from "@mdi/js";
 import { t } from "@/lib/i18n";
+import { useEventValue } from "@/lib/events";
 import { Editor } from "@/store/editor";
 import { StreetView } from "@/lib/sv/streetView";
 
@@ -269,6 +271,35 @@ function ReturnToSpawnControl({
 	);
 }
 
+function LockControl() {
+	const pano = usePano();
+	const key = useBinding("viewportLock").toUpperCase();
+	const held = useEventValue("viewport-lock:changed", () => pano.camera.lock.value);
+	if (!held) return null;
+	return (
+		<div
+			className="embed-controls__control"
+			data-position="right-top"
+			style={{ inset: "152px 0px auto auto" }}
+		>
+			<div className="map-control map-control--button">
+				<IconButton
+					icon={mdiLock}
+					label={t("Unlock view")}
+					tooltip={t("Unlock view ({key}): heading {heading}°, pitch {pitch}°, zoom {zoom}", {
+						key,
+						heading: held.heading.toFixed(1),
+						pitch: held.pitch.toFixed(1),
+						zoom: held.zoom.toFixed(1),
+					})}
+					tooltipSide="left"
+					onClick={() => void pano.camera.lock.toggle()}
+				/>
+			</div>
+		</div>
+	);
+}
+
 function CoordinateControl() {
 	const pano = usePano();
 	const textRef = useRef<HTMLSpanElement>(null);
@@ -492,6 +523,8 @@ export const PanoControls = memo(function PanoControls({
 					</div>
 				</div>
 			)}
+
+			<LockControl />
 
 			{vis.showCompass && <CompassControl />}
 

@@ -46,7 +46,7 @@ vi.mock("@/lib/hooks/usePano", () => {
 		snapshot: mocks.snapshot,
 		image: { render: mocks.render },
 		jumpAhead: async () => false,
-		camera: { orientation: { heading: 0, pitch: 0 } },
+		camera: { orientation: { heading: 0, pitch: 0 }, lock: { value: null } },
 		zoom: mocks.zoom,
 	};
 	return {
