@@ -45,6 +45,7 @@ import { PluginButtons, PluginModal, PluginSlot } from "@/plugins/PluginPanels";
 import { t } from "@/lib/i18n";
 import { ReportDialog } from "@/components/dialogs/ReportDialog";
 import { ReportThread } from "@/components/dialogs/ReportThread";
+import { CollapseHistory } from "@/components/dialogs/CollapseHistory";
 import { useDialog, useDialogState } from "@/store/dialogBus";
 import { Button } from "@/components/primitives/Button";
 
@@ -156,6 +157,7 @@ function AppChrome() {
 	}, [showStats, Stats]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [feedbackOpen, setFeedbackOpen] = useDialogState("feedback");
+	const [collapseOpen, setCollapseOpen] = useDialogState("collapse-history");
 	const [reportThread, setReportThread] = useState<number | null>(null);
 	useDialog("report-thread", setReportThread);
 	const [showPlugins, setShowPlugins] = useState(false);
@@ -272,6 +274,7 @@ function AppChrome() {
 			{showStats && Stats && <Stats open onOpenChange={setShowStats} />}
 			<SettingsPage open={showSettings} onOpenChange={setShowSettings} />
 			{feedbackOpen && <ReportDialog open onOpenChange={setFeedbackOpen} />}
+			{collapseOpen && <CollapseHistory open onOpenChange={setCollapseOpen} />}
 			{reportThread !== null && (
 				<ReportThread
 					key={reportThread}

@@ -6083,6 +6083,17 @@ cmd.storeCloseMap(): Promise<null>
 
 Close the open map, saving unsaved changes first.
 
+#### cmd.storeCollapseHistory
+
+`unstable` · unreleased
+
+```ts
+cmd.storeCollapseHistory(mapId: string): Promise<number>
+```
+
+Keep only the map's latest version and drop every older one. Uncommitted changes and undo
+history stay. Returns the bytes freed.
+
 #### cmd.storeCommit
 
 `unstable` · since v0.6.5
@@ -6322,6 +6333,16 @@ cmd.storeListSavedSelections(): Promise<SavedSelectionInfo[]>
 ```
 
 List every saved selection rule (name, color, date), without their selector trees.
+
+#### cmd.storeMapFootprints
+
+`unstable` · unreleased
+
+```ts
+cmd.storeMapFootprints(): Promise<MapFootprint[]>
+```
+
+Every map's footprint on disk, largest first.
 
 #### cmd.storeMoveFolder
 

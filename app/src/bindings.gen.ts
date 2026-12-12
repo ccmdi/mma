@@ -216,6 +216,8 @@ export const commands = {
 	storeMoveFolder: (from: string, to: string | null) => __TAURI_INVOKE<null>("store_move_folder", { from, to }),
 	/**  Return aggregate database statistics: counts, file size, and configuration. */
 	storeDbStats: () => __TAURI_INVOKE<DbStats>("store_db_stats"),
+	/**  Every map's footprint on disk, largest first. */
+	storeMapFootprints: () => __TAURI_INVOKE<MapFootprint[]>("store_map_footprints"),
 	/**  The preferences new maps start from, or `null` when they start from the factory defaults. */
 	storeGetMapDefaults: () => __TAURI_INVOKE<MapPreferences | null>("store_get_map_defaults"),
 	/**
@@ -281,6 +283,11 @@ export const commands = {
 	storeCheckoutCommit: (mapId: string, commitId: string) => __TAURI_INVOKE<Mutation | null>("store_checkout_commit", { mapId, commitId }),
 	/**  Read a single commit's change: the locations it added, removed and updated. */
 	storeGetCommitDelta: (mapId: string, commitId: string) => __TAURI_INVOKE<Change<Location>>("store_get_commit_delta", { mapId, commitId }),
+	/**
+	 *  Keep only the map's latest version and drop every older one. Uncommitted changes and undo
+	 *  history stay. Returns the bytes freed.
+	 */
+	storeCollapseHistory: (mapId: string) => __TAURI_INVOKE<number>("store_collapse_history", { mapId }),
 	/**  Record a panorama visit. The history is capped; oldest entries are evicted when full. */
 	storeSeenWrite: (entry: SeenWriteEntry) => __TAURI_INVOKE<null>("store_seen_write", { entry }),
 	/**  Returns a page of seen entries, newest first, and the number of entries matching the filter. */
@@ -1119,6 +1126,16 @@ export type MapDeleted = string;
  */
 export type MapExtra = {
 	fields?: { [key in string]: FieldDef },
+};
+
+/**  How much disk a map's locations take and how many versions it keeps. */
+export type MapFootprint = {
+	mapId: string,
+	/**  Bytes its locations occupy, saved versions included. */
+	bytes: number,
+	commits: number,
+	/**  About how many bytes collapsing its version history frees. */
+	frees: number,
 };
 
 /**

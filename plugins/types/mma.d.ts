@@ -769,6 +769,8 @@ declare const commands: {
     storeMoveFolder: (from: string, to: string | null) => Promise<null>;
     /**  Return aggregate database statistics: counts, file size, and configuration. @unstable */
     storeDbStats: () => Promise<DbStats>;
+    /**  Every map's footprint on disk, largest first. @unstable */
+    storeMapFootprints: () => Promise<MapFootprint[]>;
     /**  The preferences new maps start from, or `null` when they start from the factory defaults. @unstable */
     storeGetMapDefaults: () => Promise<MapPreferences | null>;
     /**
@@ -843,6 +845,12 @@ declare const commands: {
     storeCheckoutCommit: (mapId: string, commitId: string) => Promise<Mutation<Location> | null>;
     /**  Read a single commit's change: the locations it added, removed and updated. @unstable */
     storeGetCommitDelta: (mapId: string, commitId: string) => Promise<Change<Location>>;
+    /**
+     *  Keep only the map's latest version and drop every older one. Uncommitted changes and undo
+     *  history stay. Returns the bytes freed.
+     *  @unstable
+     */
+    storeCollapseHistory: (mapId: string) => Promise<number>;
     /**  Record a panorama visit. The history is capped; oldest entries are evicted when full. @unstable */
     storeSeenWrite: (entry: SeenWriteEntry) => Promise<null>;
     /**  Returns a page of seen entries, newest first, and the number of entries matching the filter. @unstable */
@@ -2042,6 +2050,15 @@ type MapExtra = {
     fields?: {
         [key in string]: FieldDef;
     };
+};
+/**  How much disk a map's locations take and how many versions it keeps. @unstable */
+type MapFootprint = {
+    mapId: string;
+    /**  Bytes its locations occupy, saved versions included. */
+    bytes: number;
+    commits: number;
+    /**  About how many bytes collapsing its version history frees. */
+    frees: number;
 };
 /**
  *  Action performed by a per-map key binding on the open location.
@@ -8157,4 +8174,4 @@ declare global {
 }
 
 export type { MMA, MMA as MMAApi, commands, events };
-export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };
+export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapFootprint, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };

@@ -12,6 +12,7 @@ import {
 	ConfirmDialog,
 	Dialog,
 	DialogContent,
+	useCloseDialog,
 	type DialogProps,
 } from "@/components/primitives/Dialog";
 import { Hint, Notice } from "@/components/primitives/Hint";
@@ -1107,6 +1108,7 @@ function LanguageRow() {
 }
 
 function ApplicationBody() {
+	const closeSettings = useCloseDialog();
 	return (
 		<>
 			<SettingsGroup title={t("Language")}>
@@ -1137,6 +1139,20 @@ function ApplicationBody() {
 
 			<SettingsGroup title={t("Data")}>
 				<DataBody />
+				<SettingRow
+					label={t("Compress data storage")}
+					keywords={[t("Version history")]}
+					control={
+						<Button
+							onClick={() => {
+								openAppDialog("collapse-history");
+								closeSettings();
+							}}
+						>
+							{t("Compress...")}
+						</Button>
+					}
+				/>
 			</SettingsGroup>
 		</>
 	);

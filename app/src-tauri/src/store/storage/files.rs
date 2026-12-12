@@ -41,6 +41,30 @@ pub(crate) fn atomic_copy(from: &Path, to: &Path) -> AppResult<()> {
     })
 }
 
+/// Bytes a file occupies, or zero where there is no such file.
+pub(crate) fn file_bytes(path: &Path) -> i64 {
+    fs::metadata(path).map_or(0, |m| m.len() as i64)
+}
+
+/// Bytes the files under `dir` occupy, nested directories included. A directory that
+/// cannot be read contributes nothing rather than failing the count.
+pub(crate) fn dir_bytes(dir: &Path) -> i64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|e| {
+            let path = e.path();
+            if path.is_dir() {
+                dir_bytes(&path)
+            } else {
+                file_bytes(&path)
+            }
+        })
+        .sum()
+}
+
 /// Delete orphaned `.tmp` files left under the Arrow root by interrupted
 /// [`atomic_write`]s. Returns the number removed. Called once at startup.
 pub(crate) fn sweep_orphaned_tmp() -> usize {

@@ -642,6 +642,32 @@ fn default_settings_json_round_trips_to_default() {
 }
 
 #[test]
+fn every_map_is_sized_with_its_versions_and_listed_largest_first() {
+    let small = storage::tests::map_on_disk("footprint-small");
+    let large = storage::tests::map_on_disk("footprint-large");
+    fs::write(storage::arrow_path(&small).unwrap(), vec![0u8; 10]).unwrap();
+    fs::write(storage::arrow_path(&large).unwrap(), vec![0u8; 100]).unwrap();
+    fs::write(storage::arrow_delta_path(&large).unwrap(), vec![0u8; 20]).unwrap();
+    let version = storage::commit_delta_path(&large, &Id::new("footprint-v1".into())).unwrap();
+    fs::write(version, vec![0u8; 30]).unwrap();
+    storage::open_db()
+        .unwrap()
+        .execute(
+            "INSERT INTO commits (id, map_id, location_count, created_at) VALUES ('footprint-v1', ?1, 0, '')",
+            [large.raw()],
+        )
+        .unwrap();
+
+    let listed: Vec<_> = async_runtime::block_on(store_map_footprints())
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.map_id == small || f.map_id == large)
+        .map(|f| (f.map_id, f.bytes, f.commits))
+        .collect();
+    assert_eq!(listed, [(large, 150, 1), (small, 10, 0)]);
+}
+
+#[test]
 fn a_database_is_sized_with_the_sidecars_its_writes_sit_in() {
     let dir = TempDir::new("mma_test_dbsize");
     let db = dir.join("mma.db");
@@ -654,21 +680,6 @@ fn a_database_is_sized_with_the_sidecars_its_writes_sit_in() {
 
     // A database that does not exist yet is not an error, it is nothing on disk.
     assert_eq!(sqlite_bytes(&dir.join("absent.db")), 0);
-}
-
-#[test]
-fn location_data_is_sized_down_through_the_commit_folders() {
-    let dir = TempDir::new("mma_test_arrowsize");
-    assert_eq!(dir_bytes(&dir), 0);
-
-    fs::write(dir.join("a.arrow"), vec![0u8; 128]).unwrap();
-    fs::write(dir.join("a_delta.arrow"), vec![0u8; 32]).unwrap();
-    let commits = dir.join("commits").join("a");
-    fs::create_dir_all(&commits).unwrap();
-    fs::write(commits.join("c1.arrow"), vec![0u8; 64]).unwrap();
-
-    assert_eq!(dir_bytes(&dir), 224);
-    assert_eq!(dir_bytes(&dir.join("absent")), 0);
 }
 
 #[test]

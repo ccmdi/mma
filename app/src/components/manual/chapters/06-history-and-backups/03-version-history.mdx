@@ -7,3 +7,7 @@ export const title = "Version history & reverting";
 - **Revert / Restore.** The newest commit has **Revert**; older ones have **Restore**. Either one makes a new commit that puts the map back the way it was. It asks first.
 
 Restoring doesn't erase anything: the later commits stay in the list, so you can restore forward again. Uncommitted changes are dropped, though, so commit them first if you want them.
+
+## Compressing data storage
+
+Every commit keeps its changes on disk, so a long history takes space. **Settings → Application → Data → Compress data storage** lists the maps with older versions, largest first, and roughly how much space each would save. Compressing a map keeps only its latest version and drops the older ones. Uncommitted changes and undo history stay. It can't be undone.

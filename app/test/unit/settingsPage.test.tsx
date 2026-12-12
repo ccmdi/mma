@@ -319,3 +319,34 @@ describe("new map defaults", () => {
 		expect(button("Reset").disabled).toBe(false);
 	});
 });
+
+describe("compress data storage", () => {
+	beforeAll(async () => {
+		await initLocale("en");
+	});
+
+	it("is found by searching for version history, and swaps Settings for its dialog", async () => {
+		const opened = vi.fn();
+		const onOpenChange = vi.fn();
+		function Listener() {
+			useDialog("collapse-history", opened);
+			return null;
+		}
+		await mount(
+			<>
+				<Listener />
+				<SettingsPage open onOpenChange={onOpenChange} />
+			</>,
+		);
+		search("version history");
+		expect(qa(".setting-row__title").map((n) => n.textContent)).toContain("Compress data storage");
+
+		act(() =>
+			(
+				qa(".setting-row button").find((b) => b.textContent === "Compress...") as HTMLButtonElement
+			).click(),
+		);
+		expect(opened).toHaveBeenCalled();
+		expect(onOpenChange).toHaveBeenCalledWith(false);
+	});
+});

@@ -7,6 +7,7 @@ type DialogPayloads = {
 	enrichment: void;
 	import: void;
 	history: void;
+	"collapse-history": void;
 	seen: void;
 	"copy-to-map": void;
 	"save-as": void;

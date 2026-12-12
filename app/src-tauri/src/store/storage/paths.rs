@@ -177,21 +177,20 @@ pub(crate) fn arrow_delta_path(map_id: &Id<MapMeta, String>) -> AppResult<PathBu
     Ok(arrow_dir()?.join(format!("{map_id}_delta.arrow")))
 }
 
-/// Directory holding a map's per-commit VCS delta files. Created on first access.
+/// Directory holding a map's per-commit VCS delta files.
 pub(crate) fn commit_dir(map_id: &Id<MapMeta, String>) -> AppResult<PathBuf> {
-    let dir = arrow_dir()?.join("commits").join(map_id.raw());
-    if !dir.exists() {
-        fs::create_dir_all(&dir)?;
-    }
-    Ok(dir)
+    Ok(arrow_dir()?.join("commits").join(map_id.raw()))
 }
 
 /// Path to a single commit's Arrow delta file: `<arrow_dir>/commits/<map_id>/<commit_id>.arrow`.
+/// Its directory is created on first access.
 pub(crate) fn commit_delta_path(
     map_id: &Id<MapMeta, String>,
     commit_id: &Id<CommitInfo, String>,
 ) -> AppResult<PathBuf> {
-    Ok(commit_dir(map_id)?.join(format!("{commit_id}.arrow")))
+    let dir = commit_dir(map_id)?;
+    fs::create_dir_all(&dir)?;
+    Ok(dir.join(format!("{commit_id}.arrow")))
 }
 
 /// Resolve `path` under `root` and refuse anything that lands outside it. Both sides are

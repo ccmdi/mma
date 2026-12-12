@@ -1,11 +1,14 @@
 use super::*;
 use crate::selections::tree::{SelectionInput, SelectionOp};
-use crate::store::engine::{Holder, Store, Target, WindowLabel};
+use crate::store::engine::{Holder, Stack, Store, Target, Timeline, WindowLabel};
 use crate::test_util::{loc, Host, Now};
-use mma_algebra::{by_key, Id};
+use mma_algebra::{by_key, Edit, Id};
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
+use std::slice;
 use tauri::async_runtime;
+use tokio::runtime::{Builder, Runtime};
 
 const MAP: Target = Target::Map { id: None };
 
@@ -235,4 +238,215 @@ fn restoring_and_reading_a_version_are_spawned_off_the_main_thread() {
         serde_json::to_value(spawned).unwrap(),
         serde_json::to_value(Change::<Location>::from_sides(created, removed)).unwrap()
     );
+}
+
+fn open_map(name: &str) -> (Id<MapMeta, String>, &'static StoreState) {
+    let map = storage::tests::map_on_disk(name);
+    let mut mgr = StoreManager::new();
+    mgr.stores
+        .insert(map.clone(), engine::load_store(&map).unwrap());
+    mgr.holders
+        .insert(Holder::Window(WindowLabel("w".into())), map.clone());
+    (map, Box::leak(Box::new(StoreState::new(mgr))))
+}
+
+fn edit(state: &StoreState, map: &Id<MapMeta, String>, ops: Vec<Edit<Location>>) {
+    state
+        .lock()
+        .unwrap()
+        .store_for_map(map)
+        .unwrap()
+        .at(&MAP)
+        .write(ops)
+        .now();
+}
+
+fn rows(store: &mut Store) -> BTreeMap<Id<Location>, Location> {
+    by_key(store.at(&MAP).rows(&Selector::Everything))
+}
+
+#[test]
+fn collapsing_history_leaves_the_committed_and_working_state_as_they_were() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let (map, state) = open_map("collapse-history");
+    edit(
+        state,
+        &map,
+        vec![
+            Op::Set(loc(1, 1.0, 1.0)),
+            Op::Set(loc(2, 2.0, 2.0)),
+            Op::Set(loc(3, 3.0, 3.0)),
+        ],
+    );
+    runtime
+        .block_on(commit(state, &map, Some("first".into())))
+        .unwrap();
+    edit(
+        state,
+        &map,
+        vec![Op::Remove(Id::new(1)), Op::Set(loc(4, 4.0, 4.0))],
+    );
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    edit(state, &map, vec![Op::Set(loc(2, 9.0, 9.0))]);
+    runtime
+        .block_on(commit(state, &map, Some("latest".into())))
+        .unwrap();
+    edit(state, &map, vec![Op::Remove(Id::new(3))]);
+    edit(
+        state,
+        &map,
+        vec![Op::Set(loc(5, 5.0, 5.0)), Op::Set(loc(4, 8.0, 8.0))],
+    );
+    runtime.block_on(engine::save(state, &map)).unwrap();
+    let orphan = storage::commit_dir(&map).unwrap().join("orphan.arrow");
+    fs::write(&orphan, b"left by a commit that never landed").unwrap();
+
+    let conn = storage::open_db().unwrap();
+    let before = list_commits(&conn, &map).unwrap();
+    assert_eq!(before.len(), 3);
+    let committed = delta::materialize_commit(&conn, &map, &before[0].id).unwrap();
+    let working = rows(state.lock().unwrap().store_for_map(&map).unwrap());
+    let base = fs::read(storage::arrow_path(&map).unwrap()).unwrap();
+    let uncommitted = fs::read(storage::arrow_delta_path(&map).unwrap()).unwrap();
+    let undo =
+        state.lock().unwrap().store_for_map(&map).unwrap().steps[Timeline::Edits].len(Stack::Undo);
+    assert_eq!(undo, 2);
+
+    let freed = runtime.block_on(collapse(state, &map)).unwrap();
+
+    let after = list_commits(&conn, &map).unwrap();
+    let [only] = after.as_slice() else {
+        panic!("{} commits after a collapse", after.len());
+    };
+    assert_eq!(
+        (only.parent_id.as_ref(), only.message.as_deref()),
+        (None, Some("latest"))
+    );
+    assert_eq!(
+        (only.created_at.as_str(), only.location_count),
+        (before[0].created_at.as_str(), 3)
+    );
+    assert_eq!(
+        delta::materialize_commit(&conn, &map, &only.id).unwrap(),
+        committed
+    );
+    assert_eq!(
+        rows(state.lock().unwrap().store_for_map(&map).unwrap()),
+        working
+    );
+    assert_eq!(fs::read(storage::arrow_path(&map).unwrap()).unwrap(), base);
+    assert_eq!(
+        fs::read(storage::arrow_delta_path(&map).unwrap()).unwrap(),
+        uncommitted
+    );
+    for dropped in &before {
+        assert!(!storage::commit_delta_path(&map, &dropped.id)
+            .unwrap()
+            .exists());
+    }
+    assert!(!orphan.exists());
+    assert_eq!(
+        fs::read_dir(storage::commit_dir(&map).unwrap())
+            .unwrap()
+            .count(),
+        1
+    );
+    assert!(freed > 0);
+    assert_eq!(
+        state.lock().unwrap().store_for_map(&map).unwrap().steps[Timeline::Edits].len(Stack::Undo),
+        undo
+    );
+
+    runtime
+        .block_on(engine::release(
+            state,
+            &Holder::Window(WindowLabel("w".into())),
+        ))
+        .unwrap();
+    let mut reopened = engine::load_store(&map).unwrap();
+    assert_eq!(rows(&mut reopened), working);
+    reopened
+        .step(Stack::Undo, Timeline::Edits, |seq| {
+            engine::load_edit(&conn, &map, seq)
+        })
+        .now()
+        .unwrap();
+    assert_eq!(reopened.get_loc_by_id(Id::new(4)).unwrap().lat, 4.0);
+    assert!(reopened.get_loc_by_id(Id::new(5)).is_none());
+
+    assert_eq!(runtime.block_on(collapse(state, &map)).unwrap(), 0);
+    assert_eq!(
+        list_commits(&conn, &map)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect::<Vec<_>>(),
+        slice::from_ref(&only.id)
+    );
+}
+
+#[test]
+fn collapsing_a_map_with_no_history_changes_nothing() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let (map, state) = open_map("collapse-no-history");
+    edit(state, &map, vec![Op::Set(loc(1, 1.0, 1.0))]);
+
+    assert_eq!(runtime.block_on(collapse(state, &map)).unwrap(), 0);
+    assert!(list_commits(&storage::open_db().unwrap(), &map)
+        .unwrap()
+        .is_empty());
+    assert!(!storage::commit_dir(&map).unwrap().exists());
+}
+
+/// A location as scattered as real ones: its own coordinates, heading and pano id.
+fn scattered(id: u32, round: u32) -> Location {
+    let hash = u64::from(id * 7919 + round).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    Location {
+        heading: (hash % 360) as f64,
+        pano_id: Some(format!("{hash:x}").into()),
+        ..loc(
+            id,
+            (hash % 18_000) as f64 / 100.0 - 90.0,
+            ((hash >> 20) % 36_000) as f64 / 100.0 - 180.0,
+        )
+    }
+}
+
+/// A closed map whose history grows it from 2000 locations to 4000 and then edits half.
+fn grown_history(runtime: &Runtime, name: &str) -> Id<MapMeta, String> {
+    let (map, state) = open_map(name);
+    let set = |round: u32, ids: RangeInclusive<u32>| {
+        ids.map(|id| Op::Set(scattered(id, round))).collect()
+    };
+    edit(state, &map, set(1, 1..=2000));
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    edit(state, &map, set(2, 2001..=4000));
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    edit(state, &map, set(3, 1001..=3000));
+    runtime.block_on(commit(state, &map, None)).unwrap();
+    runtime
+        .block_on(engine::release(
+            state,
+            &Holder::Window(WindowLabel("w".into())),
+        ))
+        .unwrap();
+    map
+}
+
+fn expected_then_freed(runtime: &Runtime, map: &Id<MapMeta, String>) -> (i64, i64) {
+    let expected = collapse_frees(&storage::open_db().unwrap(), map).unwrap();
+    let state: &'static StoreState = Box::leak(Box::new(StoreState::new(StoreManager::new())));
+    (expected, runtime.block_on(collapse(state, map)).unwrap())
+}
+
+#[test]
+fn a_collapse_frees_about_what_was_expected() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let map = grown_history(&runtime, "collapse-expected");
+    let (expected, freed) = expected_then_freed(&runtime, &map);
+    assert!(
+        (freed * 4 / 5..=freed * 6 / 5).contains(&expected),
+        "expected {expected}, freed {freed}"
+    );
+    assert_eq!(expected_then_freed(&runtime, &map), (0, 0));
 }

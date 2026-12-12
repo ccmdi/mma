@@ -8,7 +8,7 @@
 use crate::selections::{Address, Builtin, BuiltinFieldKind};
 use crate::store::engine::{Reached, StoreManager, StoreState, Target};
 use crate::store::storage::Stamped;
-use crate::store::{arrow, engine, map_defaults, storage};
+use crate::store::{arrow, engine, map_defaults, storage, vcs};
 use crate::sv::schema::PanoType;
 use crate::types;
 use crate::types::shape::MapShape;
@@ -19,6 +19,7 @@ use mma_algebra::{Counts, Id, Json, Patch};
 use rusqlite::{params, Connection};
 use serde::{de::Error as _, ser::Error as _};
 use specta::datatype::DataType;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fs;
 use std::mem;
@@ -961,9 +962,8 @@ fn delete_map_data(conn: &Connection, id: &Id<MapMeta, String>) -> AppResult<boo
     if let Ok(path) = storage::arrow_delta_path(id) {
         let _ = fs::remove_file(path);
     }
-    // Remove the map's per-commit VCS delta files.
-    if let Ok(dir) = storage::arrow_dir() {
-        let _ = fs::remove_dir_all(dir.join("commits").join(id.raw()));
+    if let Ok(dir) = storage::commit_dir(id) {
+        let _ = fs::remove_dir_all(dir);
     }
     if removed > 0 {
         crate::emit_event(MapDeleted(id.clone()));
@@ -1116,28 +1116,47 @@ pub struct DbStats {
     pub foreign_keys: bool,
 }
 
-/// Bytes a file occupies, or zero where there is no such file.
-fn file_bytes(path: &Path) -> i64 {
-    fs::metadata(path).map_or(0, |m| m.len() as i64)
+/// How much disk a map's locations take and how many versions it keeps.
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MapFootprint {
+    pub map_id: Id<MapMeta, String>,
+    /// Bytes its locations occupy, saved versions included.
+    pub bytes: i64,
+    pub commits: u32,
+    /// About how many bytes collapsing its version history frees.
+    pub frees: i64,
 }
 
-/// Bytes the files under `dir` occupy, nested directories included. A directory that
-/// cannot be read contributes nothing rather than failing the count.
-fn dir_bytes(dir: &Path) -> i64 {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
-    entries
-        .filter_map(Result::ok)
-        .map(|e| {
-            let path = e.path();
-            if path.is_dir() {
-                dir_bytes(&path)
-            } else {
-                file_bytes(&path)
-            }
-        })
-        .sum()
+/// Every map's footprint on disk, largest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn store_map_footprints() -> AppResult<Vec<MapFootprint>> {
+    storage::with_db(move |conn| {
+        let mut footprints = conn
+            .prepare(
+                "SELECT maps.id, COUNT(commits.id) FROM maps LEFT JOIN commits ON commits.map_id = maps.id
+                 WHERE maps.id != ?1 GROUP BY maps.id",
+            )?
+            .query_map(params![SCRATCH_MAP_ID], |r| {
+                Ok((Id::new(r.get::<_, String>(0)?), r.get(1)?))
+            })?
+            .map(|row| {
+                let (map_id, commits) = row?;
+                Ok(MapFootprint {
+                    bytes: storage::file_bytes(&storage::arrow_path(&map_id)?)
+                        + storage::file_bytes(&storage::arrow_delta_path(&map_id)?)
+                        + storage::dir_bytes(&storage::commit_dir(&map_id)?),
+                    frees: vcs::collapse_frees(conn, &map_id)?,
+                    map_id,
+                    commits,
+                })
+            })
+            .collect::<AppResult<Vec<_>>>()?;
+        footprints.sort_unstable_by_key(|footprint| Reverse(footprint.bytes));
+        Ok(footprints)
+    })
+    .await
 }
 
 /// Bytes a SQLite database occupies: the file plus the sidecars WAL mode keeps beside it,
@@ -1146,9 +1165,9 @@ fn sqlite_bytes(db: &Path) -> i64 {
     let sidecar = |suffix: &str| {
         let mut name = db.as_os_str().to_os_string();
         name.push(suffix);
-        file_bytes(Path::new(&name))
+        storage::file_bytes(Path::new(&name))
     };
-    file_bytes(db) + sidecar("-wal") + sidecar("-shm")
+    storage::file_bytes(db) + sidecar("-wal") + sidecar("-shm")
 }
 
 /// Return aggregate database statistics: counts, file size, and configuration.
@@ -1196,7 +1215,7 @@ pub async fn store_db_stats() -> AppResult<DbStats> {
             values,
             commits,
             db_size_bytes: storage::db_path().map_or(0, |p| sqlite_bytes(&p)),
-            location_size_bytes: storage::arrow_dir().map_or(0, |d| dir_bytes(&d)),
+            location_size_bytes: storage::arrow_dir().map_or(0, |d| storage::dir_bytes(&d)),
             journal_mode,
             foreign_keys: fk != 0,
         })
