@@ -413,6 +413,16 @@ export const events = {
 };
 
 /* Types */
+/**
+ *  A real tag shown at a second tree location, keyed by that location's full slash path in
+ *  `MapSettings::aliases`. Tree-view only; clicking it toggles the real tag.
+ */
+export type Alias = {
+	tag: number,
+	/**  Where it sorts among its siblings, on the same scale as tag order; its tag's place until set. */
+	order?: number | null,
+};
+
 /**  The answer to a question about the selected locations. */
 export type Answer = 
 /**  The matched ids. */
@@ -1179,11 +1189,8 @@ export type MapSettings = {
 	keyBindings?: MapKeyBinding[],
 	/**  Virtual tag-tree nodes keyed by full slash path. Tree-view only. */
 	virtualTags?: { [key in string]: VirtualTag },
-	/**
-	 *  Tag aliases: a second tree location (full slash path) -> the real tag id shown
-	 *  there. Tree-view only; clicking the alias leaf toggles the real tag.
-	 */
-	aliases?: { [key in string]: number },
+	/**  Tag aliases keyed by full slash path. */
+	aliases?: { [key in string]: Alias },
 	/**  What each plugin keeps with this map, by plugin id and then key. */
 	pluginData?: { [key in string]: { [key in string]: unknown } },
 } & MapPreferences;

@@ -198,7 +198,7 @@ export function TagTreeView({
 	};
 
 	const startDrag = useItemDrag((e, node: TagTreeNode) => {
-		if (!dragEnabled || node.isAlias) return null; // alias leaves aren't reorderable
+		if (!dragEnabled) return null;
 		if ((e.target as HTMLElement).closest("button")) return null;
 		(e.currentTarget as HTMLElement).focus(); // the drag suppresses the click's own focus
 		// Grab offset within the pill, so the pickup point stays under the cursor (not the top-left corner).
@@ -288,7 +288,7 @@ export function TagTreeView({
 	// Alt+Arrow is the keyboard route through the same reorder the drag commits.
 	const handleDragKeyDown = useStableHandler((e: React.KeyboardEvent, node: TagTreeNode) => {
 		if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-		if (!dragEnabled || !reorderEnabled || node.isAlias) return;
+		if (!dragEnabled || !reorderEnabled) return;
 		const drop = stepDrop(treeRef.current, node, e.key === "ArrowUp" ? -1 : 1);
 		const move =
 			drop && moveBlock(treeRef.current, [node.fullPath], drop, tags, virtualTags, aliases);

@@ -7,7 +7,7 @@ import type { Patch } from "@/types";
 import { HexColorInput, HexColorPicker } from "react-colorful";
 import type { TagSortMode } from "@/types";
 import type { Selector } from "@/types";
-import type { VirtualTag } from "@/bindings.gen";
+import type { Alias, VirtualTag } from "@/bindings.gen";
 import {
 	Dialog,
 	DialogActions,
@@ -52,7 +52,7 @@ const NO_ALIASES = {};
 interface TagTreeEdit {
 	tags?: Patch<Tag>[];
 	virtualTags?: Record<string, VirtualTag>;
-	aliases?: Record<string, number>;
+	aliases?: Record<string, Alias>;
 }
 
 export function TagManager() {
@@ -375,7 +375,7 @@ export function TagManager() {
 							...(folder && !virtualTags[folder]
 								? { virtualTags: { ...virtualTags, [folder]: {} } }
 								: {}),
-							aliases: { ...aliases, [aliasPath]: addingAliasFor.id },
+							aliases: { ...aliases, [aliasPath]: { tag: addingAliasFor.id } },
 						});
 						setAddingAliasFor(null);
 					}}
@@ -423,7 +423,7 @@ function EditTagDialog({
 	tag: { id: number; name: string; color: string };
 	/** Routes the edit through the optimistic overlay. */
 	commit: (edit: TagTreeEdit) => void;
-	aliases: Record<string, number>;
+	aliases: Record<string, Alias>;
 }) {
 	const close = () => onOpenChange(false);
 	const [name, setName] = useState(tag.name);
@@ -621,7 +621,7 @@ function NewFolderDialog({
 	parentPath: string;
 	tags: Tag[];
 	virtualTags: Record<string, VirtualTag>;
-	aliases: Record<string, number>;
+	aliases: Record<string, Alias>;
 	onSave: (path: string) => void;
 }) {
 	const [name, setName] = useState("");
@@ -653,7 +653,7 @@ function NewFolderDialog({
 }
 
 /** Place an existing tag at a second tree location. The alias keeps the tag's leaf name;
- *  the user picks the target folder. Persists to `MapSettings.aliases` (path -> tag id). */
+ *  the user picks the target folder. Persists to `MapSettings.aliases`. */
 function AddAliasDialog({
 	open,
 	onOpenChange,
@@ -666,7 +666,7 @@ function AddAliasDialog({
 	tag: { id: number; name: string };
 	tags: Tag[];
 	virtualTags: Record<string, VirtualTag>;
-	aliases: Record<string, number>;
+	aliases: Record<string, Alias>;
 	onSave: (aliasPath: string, folder: string) => void;
 }) {
 	const [folder, setFolder] = useState("");

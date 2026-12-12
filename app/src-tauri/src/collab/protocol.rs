@@ -13,7 +13,7 @@ use std::fmt;
 use std::sync::Arc;
 
 /// The protocol this app speaks. A peer speaking another is refused.
-pub(crate) const PROTOCOL: u32 = 5;
+pub(crate) const PROTOCOL: u32 = 6;
 
 /// The most bytes one frame encodes to.
 pub(crate) const MAX_FRAME: usize = 32 << 20;

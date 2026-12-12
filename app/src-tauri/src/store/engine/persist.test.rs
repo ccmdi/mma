@@ -2,7 +2,7 @@ use super::*;
 use crate::store::arrow;
 use crate::test_util::{loc, Now, TempDir};
 use crate::types::ErrCode;
-use mma_algebra::Op;
+use mma_algebra::{Op, Transition};
 use rusqlite::Connection;
 use std::fs;
 use std::time::Duration;
@@ -229,6 +229,42 @@ fn history_write_failure_rolls_back_partial_entries_and_keeps_prior_stack() {
         .unwrap();
     assert_eq!(fetched.locations.removed, vec![expected[0].clone()]);
     assert_eq!(fetched.locations.added, Vec::<Location>::new());
+}
+
+#[test]
+fn a_stored_step_whose_settings_spell_an_alias_as_a_bare_tag_id_loads() {
+    let dir = TempDir::new("mma_bare_alias_step");
+    let conn = database(&dir.join("map.sqlite"));
+    let before = MapMeta {
+        id: Id::new("m".into()),
+        ..Default::default()
+    };
+    let mut after = before.clone();
+    let alias = maps::Alias {
+        tag: 7,
+        order: None,
+    };
+    after.settings.aliases.insert("Fav/a".into(), alias);
+    let entry = Entry {
+        meta: Change::from_iter([Transition::new(Some(before), Some(after))]),
+        ..Entry::default()
+    };
+    let parts = serde_json::to_string(&entry)
+        .unwrap()
+        .replace(r#"{"tag":7,"order":null}"#, "7");
+    assert!(parts.contains(r#""aliases":{"Fav/a":7}"#));
+    conn.execute(
+        "INSERT INTO edit_entries (map_id, seq, stack, max_id, entry, parts)
+         VALUES ('m', 0, 0, 0, ?1, ?2)",
+        rusqlite::params![
+            arrow::arrow_ipc_bytes(&arrow::delta_to_batch(&[], &[])).unwrap(),
+            parts
+        ],
+    )
+    .unwrap();
+
+    let step = load_edit(&conn, &Id::new("m".into()), 0).unwrap();
+    assert_eq!(step.meta.updated[0].1.settings.aliases["Fav/a"], alias);
 }
 
 #[test]

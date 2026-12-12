@@ -3,7 +3,8 @@ use crate::collab::support::nested_null;
 use crate::selections::{Selection, Selector};
 use crate::store::engine::{ListedSelection, Listing, LocationOp, Work};
 use crate::store::maps::{
-    ComparisonType, FieldChoice, FieldType, MapKeyAction, MapKeyBinding, MapSettings, ScoreBounds,
+    Alias, ComparisonType, FieldChoice, FieldType, MapKeyAction, MapKeyBinding, MapSettings,
+    ScoreBounds,
 };
 use crate::test_util::{loc, patch};
 use crate::types::RawExtra;
@@ -256,6 +257,13 @@ fn details() -> Patch<MapMeta> {
                 key: "m".into(),
                 action: MapKeyAction::ApplyTag { tag_id: 3 },
             }]),
+            aliases: Some(HashMap::from([(
+                "Fav/Rural".into(),
+                Alias {
+                    tag: 3,
+                    order: Some(1.5),
+                },
+            )])),
             ..Default::default()
         },
         ..Default::default()
@@ -281,6 +289,13 @@ fn an_entry_arrives_whole_without_its_selections() {
     after.settings.plugin_data = HashMap::from([(
         "plugin".into(),
         HashMap::from([("kept".into(), Json(nested_null()))]),
+    )]);
+    after.settings.aliases = HashMap::from([(
+        "Fav/Rural".into(),
+        Alias {
+            tag: 3,
+            order: Some(1.5),
+        },
     )]);
     let entry = Entry {
         locations: Change {

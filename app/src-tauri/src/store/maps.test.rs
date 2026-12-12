@@ -41,7 +41,7 @@ fn legacy_flat_settings_round_trip_unchanged() {
         "enrichFields": ["altitude"],
         "keyBindings": [{"key": "m", "action": {"type": "applyTag", "tagId": 7}}],
         "virtualTags": {"Europe": {"color": "#123456", "order": null}},
-        "aliases": {"Europe/France": 7},
+        "aliases": {"Europe/France": {"tag": 7, "order": 1.5}},
         "pluginData": {"heatmap": {"project": {"layers": []}}},
         "duplicateScore": "zoom",
         "reviewOrder": "-year",
@@ -58,7 +58,7 @@ fn map_preferences_leave_out_what_refers_to_the_map() {
         "pointAlongRoad": false,
         "keyBindings": [{"key": "m", "action": {"type": "applyTag", "tagId": 7}}],
         "virtualTags": {"Europe": {"color": "#123456"}},
-        "aliases": {"Europe/France": 7},
+        "aliases": {"Europe/France": {"tag": 7}},
         "pluginData": {"heatmap": {"project": {"layers": []}}}
     }))
     .unwrap();
@@ -111,10 +111,16 @@ fn map_settings_aliases_default_empty() {
     assert!(settings.aliases.is_empty());
     assert!(MapSettings::default().aliases.is_empty());
 
-    // Round-trips an alias path -> tag id.
-    let json = r#"{"aliases":{"d/e/c":42}}"#;
+    // Round-trips an alias path -> alias.
+    let json = r#"{"aliases":{"d/e/c":{"tag":42}}}"#;
     let settings: MapSettings = serde_json::from_str(json).unwrap();
-    assert_eq!(settings.aliases["d/e/c"], 42);
+    assert_eq!(
+        settings.aliases["d/e/c"],
+        Alias {
+            tag: 42,
+            order: None
+        }
+    );
 }
 
 #[test]
@@ -508,6 +514,37 @@ fn setup_real_db() -> Connection {
     )
     .unwrap();
     conn
+}
+
+#[test]
+fn an_alias_stored_as_a_bare_tag_id_reads_with_no_place() {
+    let conn = setup_real_db();
+    conn.execute(
+        "UPDATE maps SET settings = ?1 WHERE id = 'm1'",
+        [r#"{"aliases":{"Fav/a":7,"Fav/b":{"tag":8,"order":1.5}}}"#],
+    )
+    .unwrap();
+    let settings = read_map_meta(&conn, &Id::new("m1".into()))
+        .unwrap()
+        .settings;
+    assert_eq!(
+        settings.aliases["Fav/a"],
+        Alias {
+            tag: 7,
+            order: None
+        }
+    );
+    assert_eq!(
+        settings.aliases["Fav/b"],
+        Alias {
+            tag: 8,
+            order: Some(1.5)
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&settings.aliases["Fav/a"]).unwrap(),
+        serde_json::json!({"tag": 7, "order": null})
+    );
 }
 
 #[test]

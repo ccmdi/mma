@@ -61,6 +61,17 @@ pub struct VirtualTag {
     pub order: Option<f64>,
 }
 
+/// A real tag shown at a second tree location, keyed by that location's full slash path in
+/// `MapSettings::aliases`. Tree-view only; clicking it toggles the real tag.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, specta::Type, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Alias {
+    pub tag: u32,
+    /// Where it sorts among its siblings, on the same scale as tag order; its tag's place until set.
+    #[serde(default)]
+    pub order: Option<f64>,
+}
+
 /// Street View lookup, export, and enrichment preferences that can start any map.
 #[derive(Clone, serde::Serialize, serde::Deserialize, specta::Type, Debug, mma_fields::Patch)]
 #[serde(default, rename_all = "camelCase")]
@@ -101,9 +112,8 @@ pub struct MapSettings {
     pub key_bindings: Vec<MapKeyBinding>,
     /// Virtual tag-tree nodes keyed by full slash path. Tree-view only.
     pub virtual_tags: HashMap<String, VirtualTag>,
-    /// Tag aliases: a second tree location (full slash path) -> the real tag id shown
-    /// there. Tree-view only; clicking the alias leaf toggles the real tag.
-    pub aliases: HashMap<String, u32>,
+    /// Tag aliases keyed by full slash path.
+    pub aliases: HashMap<String, Alias>,
     /// What each plugin keeps with this map, by plugin id and then key.
     #[patch(merge)]
     #[specta(type = HashMap<String, HashMap<String, specta_typescript::Unknown>>)]
@@ -132,10 +142,34 @@ impl MapSettings {
                 remap(tag_id);
             }
         }
-        for tag_id in self.aliases.values_mut() {
-            remap(tag_id);
+        for alias in self.aliases.values_mut() {
+            remap(&mut alias.tag);
         }
         moved
+    }
+
+    /// Parse from the `maps.settings` JSON column. Default on invalid JSON.
+    pub fn from_json(s: &str) -> Self {
+        let mut raw: serde_json::Value = serde_json::from_str(s).unwrap_or_default();
+        modernize_aliases(&mut raw);
+        serde_json::from_value(raw).unwrap_or_default()
+    }
+}
+
+/// Stored settings may spell an alias as a bare tag id: read as an alias with no place of its
+/// own. Folded at each boundary stored settings enter through, so the stored row is never
+/// touched and the wire has a single shape.
+pub(crate) fn modernize_aliases(settings: &mut serde_json::Value) {
+    let Some(aliases) = settings
+        .get_mut("aliases")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    for alias in aliases.values_mut() {
+        if alias.is_number() {
+            *alias = serde_json::json!({ "tag": alias.take() });
+        }
     }
 }
 
@@ -623,7 +657,7 @@ pub struct MapMeta {
     pub name: String,
     pub description: String,
     pub folder: Option<String>,
-    #[field(json)]
+    #[field(json, decode = "MapSettings::from_json")]
     #[patch(merge)]
     pub settings: MapSettings,
     #[field(json)]

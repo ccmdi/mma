@@ -5,7 +5,7 @@ use crate::store::engine::tests::{
     reconcile_records, shipped, shipped_count, shipped_record, FeedCapture,
 };
 use crate::store::engine::{Store, Target, ValueRecord, WindowLabel};
-use crate::store::maps::{MapPreferences, MapSettings, VirtualTag};
+use crate::store::maps::{Alias, MapPreferences, MapSettings, VirtualTag};
 use crate::store::{engine, maps};
 use crate::test_util::{tag_ids, Host, Now, TempDir};
 use crate::types::{Location, LocationFlags, RawExtra};
@@ -305,6 +305,21 @@ fn parse_no_settings_is_empty() {
     let mut buf = json.to_vec();
     let parsed = parse_single_json_mut(&mut buf);
     assert!(parsed.settings.is_empty());
+}
+
+#[test]
+fn an_imported_alias_spelled_as_a_bare_tag_id_reads_with_no_place() {
+    let json = br#"{"customCoordinates":[{"lat":1,"lng":2}],"extra":{"settings":{"aliases":{"Fav/a":7}}}}"#;
+    let mut buf = json.to_vec();
+    let parsed = parse_single_json_mut(&mut buf);
+    let merged = merge_settings(MapSettings::default(), &parsed.settings);
+    assert_eq!(
+        merged.aliases["Fav/a"],
+        Alias {
+            tag: 7,
+            order: None
+        }
+    );
 }
 
 #[test]

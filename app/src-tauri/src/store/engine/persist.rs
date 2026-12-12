@@ -564,9 +564,31 @@ pub(crate) fn load_edit(
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let (created, removed) = arrow::batch_to_delta(&arrow::read_arrow_ipc_bytes(&bytes)?);
+    let mut parts: serde_json::Value = serde_json::from_str(&json)?;
+    let sides = parts
+        .get_mut("meta")
+        .and_then(serde_json::Value::as_object_mut);
+    // The map rows the step's meta holds, an updated row as its before/after pair.
+    for row in sides
+        .into_iter()
+        .flat_map(|sides| sides.values_mut())
+        .filter_map(serde_json::Value::as_array_mut)
+        .flatten()
+    {
+        let metas = match row {
+            serde_json::Value::Array(pair) => pair.iter_mut().collect(),
+            row => vec![row],
+        };
+        for settings in metas
+            .into_iter()
+            .filter_map(|meta| meta.get_mut("settings"))
+        {
+            maps::modernize_aliases(settings);
+        }
+    }
     Ok(Entry {
         locations: Change::from_sides(created, removed),
-        ..serde_json::from_str(&json)?
+        ..serde_json::from_value(parts)?
     })
 }
 

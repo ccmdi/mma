@@ -1,7 +1,7 @@
 //! Turning a file into a `ParsedMap`: SIMD JSON object scanning, CSV, zip, value interning.
 
 use crate::store::engine::ValueRecord;
-use crate::store::maps::MapSettings;
+use crate::store::maps::{self, MapSettings};
 use crate::types;
 use crate::types::{
     is_ws, scan_fields_from, skip_string, AppResult, Location, LocationFlags, RawExtra,
@@ -930,6 +930,7 @@ pub(super) fn merge_settings(
             obj.insert(k.clone(), val.clone());
         }
     }
+    maps::modernize_aliases(&mut v);
     serde_json::from_value(v).unwrap_or(base)
 }
 

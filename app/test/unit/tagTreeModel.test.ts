@@ -19,7 +19,7 @@ import {
 	type DropTarget,
 } from "@/components/editor/tags/tagTreeModel";
 import type { VirtualTag } from "@/bindings.gen";
-import { findNode, mkTag, segs } from "./fixtures/tagFixtures";
+import { findNode, mkTag, segs, unplaced } from "./fixtures/tagFixtures";
 import { PathTree } from "@/lib/util/paths";
 
 const NO_COUNTS: TagTreeCounts = { tags: {}, folders: new Map() };
@@ -113,7 +113,7 @@ describe("rangeToggleTagIds", () => {
 			"default",
 			NO_COUNTS,
 			{},
-			{ "Q/a": 21 },
+			unplaced({ "Q/a": 21 }),
 		);
 		expect(rangeToggleTagIds(pick(tree, ["x", "P", "Q"]), 0, 2)).toEqual([20, 21, 22]);
 	});
@@ -156,7 +156,7 @@ describe("menuTargetTagIds", () => {
 			"default",
 			NO_COUNTS,
 			{},
-			{ "F/b": 2 },
+			unplaced({ "F/b": 2 }),
 		);
 		expect(menuTargetTagIds(findNode(aliased, "F")!, new Set())).toEqual([1, 2]);
 	});
@@ -195,9 +195,10 @@ describe("moveBlock on the block's own level", () => {
 
 	it("does not emit an alias leaf's id (the real leaf owns it)", () => {
 		const tags = [mkTag(1, "a"), mkTag(3, "c")];
-		const withAlias = buildTagTree(tags, "default", NO_COUNTS, {}, { b: 1 });
+		const aliases = unplaced({ b: 1 });
+		const withAlias = buildTagTree(tags, "default", NO_COUNTS, {}, aliases);
 		expect(findNode(withAlias, "b")!.isAlias).toBe(true);
-		const move = moveBlock(withAlias, ["a"], beside("c", "after"), tags, {}, { b: 1 });
+		const move = moveBlock(withAlias, ["a"], beside("c", "after"), tags, {}, aliases);
 		expect(move?.orderedIds).toEqual([3, 1]);
 	});
 
@@ -252,11 +253,11 @@ describe("collectDragBlock", () => {
 		expect(collectDragBlock(tree, findNode(tree, "G")!, new Set([1]))).toEqual(["F", "G"]);
 	});
 
-	it("excludes alias leaves and non-siblings", () => {
+	it("carries a selected alias like a tag, and never a non-sibling", () => {
 		const tags = [mkTag(1, "a"), mkTag(2, "b"), mkTag(3, "F/u")];
-		// Alias "c" points at tag 2 (selected) but never joins; F/u is not a root sibling.
-		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, { c: 2 });
-		expect(collectDragBlock(tree, findNode(tree, "a")!, new Set([2, 3]))).toEqual(["a", "b"]);
+		// Alias "c" shows selected tag 2, so it joins; F/u is not a root sibling.
+		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, unplaced({ c: 2 }));
+		expect(collectDragBlock(tree, findNode(tree, "a")!, new Set([2, 3]))).toEqual(["a", "b", "c"]);
 	});
 });
 
@@ -335,7 +336,7 @@ describe("buildTagTree", () => {
 
 	it("inserts an alias leaf at a second path carrying the real tag", () => {
 		const tags = [mkTag(1, "a/b/c")];
-		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, { "d/e/c": 1 });
+		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, unplaced({ "d/e/c": 1 }));
 		// 'd' folder created for the alias; its leaf reuses tag id 1 and is marked isAlias.
 		const d = tree.find((n) => n.segment === "d")!;
 		const e = d.children[0];
@@ -349,14 +350,20 @@ describe("buildTagTree", () => {
 	});
 
 	it("drops a dangling alias whose tag no longer exists", () => {
-		const tree = buildTagTree([mkTag(1, "a/b")], "default", NO_COUNTS, {}, { "z/b": 999 });
+		const tree = buildTagTree(
+			[mkTag(1, "a/b")],
+			"default",
+			NO_COUNTS,
+			{},
+			unplaced({ "z/b": 999 }),
+		);
 		expect(tree.find((n) => n.segment === "z")).toBeUndefined();
 	});
 
 	it("does not clobber an occupied path (no stray folders)", () => {
 		const tags = [mkTag(1, "a/b"), mkTag(2, "d")];
 		// Aliasing tag 1 onto 'd' (an existing real tag) must be skipped entirely.
-		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, { d: 1 });
+		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, unplaced({ d: 1 }));
 		const d = tree.find((n) => n.segment === "d")!;
 		expect(d.tag?.id).toBe(2); // still the real tag, not the alias
 		expect(d.isAlias).toBe(false);
@@ -374,7 +381,7 @@ describe("buildTagTree", () => {
 
 	it("split=false keeps '/' names as single root leaves and ignores aliases", () => {
 		const tags = [mkTag(1, "Europe/France"), mkTag(2, "Red")];
-		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, { "Fav/France": 1 }, false);
+		const tree = buildTagTree(tags, "default", NO_COUNTS, {}, unplaced({ "Fav/France": 1 }), false);
 		expect(tree).toHaveLength(2);
 		for (const n of tree) {
 			expect(n.children).toHaveLength(0);
@@ -517,17 +524,17 @@ describe("cascadeRename", () => {
 	});
 
 	it("moves alias keys sitting under the renamed prefix", () => {
-		const aliases = { "Europe/x": 5, "Europe/France/y": 6, "Asia/z": 7 };
+		const aliases = unplaced({ "Europe/x": 5, "Europe/France/y": 6, "Asia/z": 7 });
 		const { aliases: next } = cascadeRename("Europe", "EU", [], {}, aliases);
-		expect(next).toEqual({ "EU/x": 5, "EU/France/y": 6, "Asia/z": 7 });
+		expect(next).toEqual(unplaced({ "EU/x": 5, "EU/France/y": 6, "Asia/z": 7 }));
 	});
 
 	it("syncs the leaf segment of aliases pointing at the renamed root tag", () => {
 		const tags = [mkTag(1, "a"), mkTag(2, "a/b")];
-		const aliases = { "Fav/a": 1, "Fav/b": 2 };
+		const aliases = unplaced({ "Fav/a": 1, "Fav/b": 2 });
 		const { aliases: next } = cascadeRename("a", "x", tags, {}, aliases);
 		// Root tag a -> x renames the alias segment; descendant a/b -> x/b keeps leaf "b".
-		expect(next).toEqual({ "Fav/x": 1, "Fav/b": 2 });
+		expect(next).toEqual(unplaced({ "Fav/x": 1, "Fav/b": 2 }));
 	});
 
 	it("renames descendants of a tagless folder and moves its color key", () => {
@@ -543,18 +550,21 @@ describe("cascadeRename", () => {
 
 describe("syncAliasSegments", () => {
 	it("rewrites the alias leaf segment when the tag's leaf name changes", () => {
-		const aliases = { "d/e/c": 1, "Fav/c": 1, "Asia/z": 7 };
+		const aliases = { ...unplaced({ "d/e/c": 1, "Asia/z": 7 }), "Fav/c": { tag: 1, order: 2.5 } };
 		const next = syncAliasSegments(aliases, [{ id: 1, oldName: "a/b/c", newName: "a/b/q" }]);
-		expect(next).toEqual({ "d/e/q": 1, "Fav/q": 1, "Asia/z": 7 });
+		expect(next).toEqual({
+			...unplaced({ "d/e/q": 1, "Asia/z": 7 }),
+			"Fav/q": { tag: 1, order: 2.5 },
+		});
 	});
 
 	it("returns null when only the folder part of the name changed", () => {
-		const aliases = { "Fav/c": 1 };
+		const aliases = unplaced({ "Fav/c": 1 });
 		expect(syncAliasSegments(aliases, [{ id: 1, oldName: "a/c", newName: "b/c" }])).toBeNull();
 	});
 
 	it("returns null when no alias points at a renamed tag", () => {
-		const aliases = { "Fav/c": 1 };
+		const aliases = unplaced({ "Fav/c": 1 });
 		expect(syncAliasSegments(aliases, [{ id: 2, oldName: "x", newName: "y" }])).toBeNull();
 	});
 });
@@ -639,7 +649,7 @@ describe("canDropInto / moveBlock", () => {
 
 	it("moves a folder: cascades descendants, remaps the path, rewrites settings keys", () => {
 		const tags = [...baseTags, mkTag(6, "Misc/x")];
-		const aliases = { "Misc/redAlias": 1 };
+		const aliases = unplaced({ "Misc/redAlias": 1 });
 		const move = moveBlock(
 			tree(tags, aliases),
 			["Misc"],
@@ -651,7 +661,8 @@ describe("canDropInto / moveBlock", () => {
 		expect(move!.tagRenames).toEqual([{ id: 6, name: "Cars/Misc/x" }]);
 		expect(move!.pathRemaps).toEqual([["Misc", "Cars/Misc"]]);
 		expect(move!.virtualTags).toEqual({ "Cars/Misc": { color: "#aaa" } });
-		expect(move!.aliases).toEqual({ "Cars/Misc/redAlias": 1 });
+		// Misc sorts by its alias of Red, so it led Cars and now lands at Cars' end.
+		expect(move!.aliases).toEqual({ "Cars/Misc/redAlias": { tag: 1, order: 4.5 } });
 		// Alias leaf never contributes its id: Red's id appears exactly once.
 		expect(move!.orderedIds.filter((id) => id === 1)).toEqual([1]);
 		expect(move!.orderedIds).toEqual([1, 2, 3, 4, 5, 6]);
@@ -889,5 +900,76 @@ describe("stepDrop", () => {
 
 	it("steps within a parent and leaves other subtrees alone", () => {
 		expect(step("p/z", -1, pxyzq)).toEqual([20, 10, 12, 11]);
+	});
+});
+
+describe("aliases keep a place of their own", () => {
+	// Tags take their position in the order list as `order`, as a reorder writes it.
+	const applied = (tags: Tag[], move: FlatOrder) =>
+		buildTagTree(
+			tags.map((t) => ({ ...t, order: move.orderedIds.indexOf(t.id) })),
+			"default",
+			NO_COUNTS,
+			move.virtualTags,
+			move.aliases,
+		);
+	// Root pill R(3); folder FA { a(1) }; declared folder Al { aliases of a and R }.
+	const tags = [mkTag(1, "FA/a"), mkTag(3, "R")];
+	const vt = { Al: {} };
+	const aliases = unplaced({ "Al/a": 1, "Al/R": 3 });
+	const tree = buildTagTree(tags, "default", NO_COUNTS, vt, aliases);
+
+	it("sorts by its tag's order until it has a place, then by its own", () => {
+		expect(segs(tree)).toEqual(["R", "Al", "FA"]);
+		expect(segs(findNode(tree, "Al")!.children)).toEqual(["a", "R"]);
+		const placed = { "Al/a": { tag: 1, order: 9 }, "Al/R": { tag: 3 } };
+		const rebuilt = buildTagTree(tags, "default", NO_COUNTS, vt, placed);
+		expect(segs(rebuilt)).toEqual(["R", "FA", "Al"]);
+		expect(segs(findNode(rebuilt, "Al")!.children)).toEqual(["R", "a"]);
+	});
+
+	it("a folder of aliases moves to the end, past the folders of the tags it shows", () => {
+		const tags = [mkTag(1, "FA/a"), mkTag(2, "FB/b"), mkTag(3, "FC/c")];
+		const vt = { FA: {}, X: {} };
+		const aliases = unplaced({ "X/a": 1, "X/b": 2 });
+		const tree = buildTagTree(tags, "default", NO_COUNTS, vt, aliases);
+		expect(segs(tree)).toEqual(["FA", "X", "FB", "FC"]);
+		const move = moveBlock(tree, ["X"], beside("FC", "after"), tags, vt, aliases)!;
+		expect(segs(applied(tags, move))).toEqual(["FA", "FB", "FC", "X"]);
+		expect(move.orderedIds).toEqual([1, 2, 3]);
+		// FA still holds its tag, so it gets no place of its own.
+		expect(move.virtualTags.FA).toEqual({});
+	});
+
+	it("moving a folder of aliases keeps the order inside it", () => {
+		const move = moveBlock(tree, ["Al"], beside("FA", "after"), tags, vt, aliases)!;
+		const after = applied(tags, move);
+		expect(segs(after)).toEqual(["R", "FA", "Al"]);
+		expect(segs(findNode(after, "Al")!.children)).toEqual(["a", "R"]);
+	});
+
+	it("an alias reorders among its siblings", () => {
+		const drop = stepDrop(tree, findNode(tree, "Al/R")!, -1)!;
+		const move = moveBlock(tree, ["Al/R"], drop, tags, vt, aliases)!;
+		const after = applied(tags, move);
+		expect(segs(findNode(after, "Al")!.children)).toEqual(["R", "a"]);
+		expect(segs(after)).toEqual(["R", "Al", "FA"]);
+	});
+
+	it("an alias is a drop target and moves into another folder, landing at its end", () => {
+		const r = findNode(tree, "Al/R")!;
+		expect(hoverDrop(tree, new Set(["Al/R"]), r, findNode(tree, "Al/a")!, 0.2, true)).toEqual(
+			beside("Al/a", "before", "Al"),
+		);
+		const move = moveBlock(tree, ["Al/R"], { path: "FA", position: "into" }, tags, vt, aliases)!;
+		expect(Object.keys(move.aliases).sort()).toEqual(["Al/a", "FA/R"]);
+		expect(segs(findNode(applied(tags, move), "FA")!.children)).toEqual(["a", "R"]);
+	});
+
+	it("an alias refuses a folder where its name is taken", () => {
+		expect(canDropInto(tree, ["Al/a"], "FA")).toBe(false);
+		expect(moveBlock(tree, ["Al/a"], { path: "FA", position: "into" }, tags, vt, aliases)).toBe(
+			null,
+		);
 	});
 });

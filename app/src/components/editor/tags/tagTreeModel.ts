@@ -1,4 +1,4 @@
-import type { VirtualTag } from "@/bindings.gen";
+import type { Alias, VirtualTag } from "@/bindings.gen";
 import { useMemo } from "react";
 import type { TagSortMode } from "@/types";
 import { Store } from "@/store/store";
@@ -40,11 +40,12 @@ export interface TagTreeNode extends PathTreeNode<TagTreeNode> {
 	/** Locations holding any of `subtreeTagIds`, each counted once; null while a folder's
 	 *  count is unknown. */
 	count: number | null;
-	/** Min `order` across descendant tags — used for "default" sort parity with flat mode.
-	 *  A subtree with no tags (declared empty folders) sorts by its own stored order, else last. */
+	/** Min `order` across the subtree's tags and aliases, for "default" sort parity with flat
+	 *  mode. A subtree with neither (declared empty folders) sorts by its own stored order, else
+	 *  last. */
 	sortOrder: number;
-	/** A synthetic leaf placing a real tag at a second tree location. Reuses `tag`, but is
-	 *  not draggable and never contributes its id to reorder (the real leaf owns that). */
+	/** A synthetic leaf placing a real tag at a second tree location. Reuses `tag`, and keeps a
+	 *  place in the order of its own. */
 	isAlias: boolean;
 }
 
@@ -57,7 +58,7 @@ export const isLeafTag = (n: TagTreeNode) => n.children.length === 0 && n.tag !=
  *  mirrors buildTagTree's occupancy, so a free slot here is a free slot in the tree. */
 export function collectOccupiedPaths(
 	tags: Tag[],
-	aliases: Record<string, number>,
+	aliases: Record<string, Alias>,
 	virtualTags: Record<string, VirtualTag>,
 ): Set<string> {
 	const set = new Set<string>();
@@ -114,7 +115,7 @@ export function buildTagTree(
 	sortMode: TagSortMode,
 	counts: TagTreeCounts,
 	virtualTags: Record<string, VirtualTag> = {},
-	aliases: Record<string, number> = {},
+	aliases: Record<string, Alias> = {},
 	split = true,
 	folderColor: FolderColorOpts = DEFAULT_FOLDER_COLOR,
 ): TagTreeNode[] {
@@ -130,8 +131,8 @@ export function buildTagTree(
 	// fills a free leaf slot, never clobbers (and never leaves a stray empty folder).
 	if (split) {
 		const tagById = new Map(tags.map((t) => [t.id, t]));
-		for (const [aliasPath, tagId] of Object.entries(aliases)) {
-			const tag = tagById.get(tagId);
+		for (const [aliasPath, alias] of Object.entries(aliases)) {
+			const tag = tagById.get(alias.tag);
 			if (!tag || PathTree.at(root, aliasPath)) continue;
 			const leaf = ensurePath(root, aliasPath.split("/"));
 			leaf.tag = tag;
@@ -156,7 +157,8 @@ export function buildTagTree(
 				: node.tag
 					? (counts.tags[node.tag.id] ?? 0)
 					: 0;
-		const minOrder = Math.min(node.tag?.order ?? Number.POSITIVE_INFINITY, ...childOrders);
+		const own = (node.isAlias ? aliases[node.fullPath]?.order : null) ?? node.tag?.order;
+		const minOrder = Math.min(own ?? Number.POSITIVE_INFINITY, ...childOrders);
 		const order =
 			node.subtreeTagIds.length === 0 ? (virtualTags[node.fullPath]?.order ?? minOrder) : minOrder;
 		node.sortOrder = order === Number.POSITIVE_INFINITY ? Number.MAX_SAFE_INTEGER : order;
@@ -208,7 +210,7 @@ export interface TagTreeSource {
 	split: boolean;
 	sortMode: TagSortMode;
 	virtualTags: Record<string, VirtualTag>;
-	aliases: Record<string, number>;
+	aliases: Record<string, Alias>;
 }
 
 const NO_FOLDER_COUNTS: ReadonlyMap<string, number> = new Map();
@@ -308,24 +310,24 @@ export interface TagNameChange {
  *  pointing at it so the alias keeps showing the tag's name. Returns null when no alias
  *  changed. Collisions merge last-write-wins, same as cascadeRename. */
 export function syncAliasSegments(
-	aliases: Record<string, number>,
+	aliases: Record<string, Alias>,
 	renames: { id: number; oldName: string; newName: string }[],
-): Record<string, number> | null {
+): Record<string, Alias> | null {
 	const byId = new Map(
 		renames.filter((r) => leafSegment(r.oldName) !== leafSegment(r.newName)).map((r) => [r.id, r]),
 	);
 	if (byId.size === 0) return null;
 	let changed = false;
-	const next: Record<string, number> = {};
-	for (const [path, id] of Object.entries(aliases)) {
-		const r = byId.get(id);
+	const next: Record<string, Alias> = {};
+	for (const [path, alias] of Object.entries(aliases)) {
+		const r = byId.get(alias.tag);
 		if (r) {
 			const parts = path.split("/");
 			parts[parts.length - 1] = leafSegment(r.newName);
-			next[parts.join("/")] = id;
+			next[parts.join("/")] = alias;
 			changed = true;
 		} else {
-			next[path] = id;
+			next[path] = alias;
 		}
 	}
 	return changed ? next : null;
@@ -341,11 +343,11 @@ export function cascadeRename(
 	newPrefix: string,
 	tags: Tag[],
 	virtualTags: Record<string, VirtualTag>,
-	aliases: Record<string, number> = {},
+	aliases: Record<string, Alias> = {},
 ): {
 	tagRenames: TagNameChange[];
 	virtualTags: Record<string, VirtualTag>;
-	aliases: Record<string, number>;
+	aliases: Record<string, Alias>;
 } {
 	const moved = newPrefix !== oldPrefix;
 	const rewrite = (s: string) => (moved ? rebasePath(s, oldPrefix, newPrefix) : null);
@@ -362,9 +364,9 @@ export function cascadeRename(
 	}
 
 	// Alias keys are tree paths too — move any sitting at or under the renamed folder.
-	let nextAliases: Record<string, number> = {};
-	for (const [path, id] of Object.entries(aliases)) {
-		nextAliases[rewrite(path) ?? path] = id;
+	let nextAliases: Record<string, Alias> = {};
+	for (const [path, alias] of Object.entries(aliases)) {
+		nextAliases[rewrite(path) ?? path] = alias;
 	}
 
 	// Only the tag at exactly `oldPrefix` gets a new leaf segment (descendants keep
@@ -382,15 +384,19 @@ export function cascadeRename(
 
 /** Whether the sibling block `dragPaths` may land among the children of `targetPath`: the
  *  target is the top level or a folder (branch or declared empty folder) outside the block
- *  and its subtrees. A name already taken in the target is allowed -- the rename that
- *  follows merges the two tags, as typing the same path in the rename dialog does. */
+ *  and its subtrees. A name already taken in the target is allowed for a tag -- the rename
+ *  that follows merges the two tags, as typing the same path in the rename dialog does --
+ *  but not for an alias, which has no tag of its own to merge. */
 function canLandIn(tree: TagTreeNode[], dragPaths: string[], targetPath: string): boolean {
 	if (targetPath !== "") {
 		const target = PathTree.at(tree, targetPath);
 		if (!target || isLeafTag(target) || target.isAlias) return false;
 	}
 	const nodes = dragPaths.map((p) => PathTree.at(tree, p));
-	if (nodes.length === 0 || nodes.some((n) => !n || n.isAlias)) return false;
+	if (nodes.length === 0 || nodes.some((n) => !n)) return false;
+	const taken = new Set(siblingsAt(tree, targetPath).map((n) => n.segment));
+	if (nodes.some((n) => n!.isAlias && n!.parentPath !== targetPath && taken.has(n!.segment)))
+		return false;
 	return !dragPaths.some((p) => isAtOrUnder(targetPath, p));
 }
 
@@ -417,7 +423,7 @@ export function hoverDrop(
 	at: number,
 	reorder: boolean,
 ): DropTarget | null {
-	if (node.isAlias || block.has(node.fullPath)) return null;
+	if (block.has(node.fullPath)) return null;
 	const paths = [...block];
 	const into = !isLeafTag(node) && canDropInto(tree, paths, node.fullPath);
 	const position = dropZone(at, into);
@@ -436,35 +442,47 @@ export function hoverDrop(
 	return into ? { path: node.fullPath, position: "into" } : null;
 }
 
-/** The full tag order, and the declared empty folders re-placed among it. */
+/** The full tag order, and the aliases and declared empty folders re-placed among it. */
 export interface FlatOrder {
 	orderedIds: number[];
 	virtualTags: Record<string, VirtualTag>;
+	aliases: Record<string, Alias>;
 }
 
-/** A tag, or a folder with no tags, in display order. */
-type FlatItem = { tagId: number } | { folder: string };
+/** A node placed among the tags by its path: an alias, or a folder with no tags. */
+type PathItem = { alias: string } | { folder: string };
 
-/** One DFS step: a node's own tag, or the node itself when its subtree holds no tags. */
+/** A tag or a path item, in display order. */
+type FlatItem = { tagId: number } | PathItem;
+
+/** One DFS step: a node's own place, or the node itself when its subtree holds no tags. */
 function flatItem(
 	n: TagTreeNode,
 	path = n.fullPath,
 	empty = n.subtreeTagIds.length === 0,
 ): FlatItem | null {
-	if (n.tag && !n.isAlias) return { tagId: n.tag.id }; // alias leaves don't own the id
+	if (n.isAlias) return { alias: path };
+	if (n.tag) return { tagId: n.tag.id };
 	return empty ? { folder: path } : null;
 }
 
-/** The tag ids in order, and every declared empty folder among them placed on the same scale:
- *  a reorder gives the tag at position k order k, so folders just before it sit between k-1 and k. */
-function flatten(items: FlatItem[], virtualTags: Record<string, VirtualTag>): FlatOrder {
+/** The tag ids in order, and every alias and declared empty folder among them placed on the
+ *  same scale: a reorder gives the tag at position k order k, so a path item just before it
+ *  sits between k-1 and k. */
+function flatten(
+	items: FlatItem[],
+	virtualTags: Record<string, VirtualTag>,
+	aliases: Record<string, Alias>,
+): FlatOrder {
 	const orderedIds: number[] = [];
-	const next = { ...virtualTags };
-	let pending: string[] = [];
+	const next = { virtualTags: { ...virtualTags }, aliases: { ...aliases } };
+	let pending: PathItem[] = [];
 	const place = () => {
 		const k = orderedIds.length;
-		pending.forEach((path, j) => {
-			next[path] = { ...next[path], order: k - 1 + (j + 1) / (pending.length + 1) };
+		pending.forEach((item, j) => {
+			const order = k - 1 + (j + 1) / (pending.length + 1);
+			if ("alias" in item) next.aliases[item.alias] = { ...next.aliases[item.alias], order };
+			else next.virtualTags[item.folder] = { ...next.virtualTags[item.folder], order };
 		});
 		pending = [];
 	};
@@ -472,17 +490,16 @@ function flatten(items: FlatItem[], virtualTags: Record<string, VirtualTag>): Fl
 		if ("tagId" in item) {
 			place();
 			orderedIds.push(item.tagId);
-		} else if (item.folder in virtualTags) {
-			pending.push(item.folder);
+		} else if ("alias" in item ? item.alias in aliases : item.folder in virtualTags) {
+			pending.push(item);
 		}
 	}
 	place();
-	return { orderedIds, virtualTags: next };
+	return { orderedIds, ...next };
 }
 
 export interface TagMoveResult extends FlatOrder {
 	tagRenames: TagNameChange[];
-	aliases: Record<string, number>;
 	/** Old -> new path for each moved branch, for remapExpanded. */
 	pathRemaps: [string, string][];
 }
@@ -498,7 +515,7 @@ export function moveBlock(
 	drop: DropTarget,
 	tags: Tag[],
 	virtualTags: Record<string, VirtualTag>,
-	aliases: Record<string, number>,
+	aliases: Record<string, Alias>,
 ): TagMoveResult | null {
 	const anchor = drop.position === "into" ? null : drop;
 	const targetPath = anchor ? anchor.parent : drop.path;
@@ -531,11 +548,12 @@ export function moveBlock(
 	}
 
 	const dragSet = new Set(dragPaths);
-	const movedIds = new Set(nodes.flatMap((b) => b.subtreeTagIds));
-	// Whether a node that stays put holds no tags once the block has left it and landed.
+	const carries = nodes.some((b) => b.subtreeTagIds.length > 0);
+	const moves = (n: TagTreeNode) => dragPaths.some((p) => isAtOrUnder(n.fullPath, p));
+	// Whether a node that stays put holds no tags or aliases once the block has left it and landed.
 	const emptyAfterMove = (n: TagTreeNode) =>
-		n.subtreeTagIds.every((id) => movedIds.has(id)) &&
-		!(movedIds.size > 0 && isAtOrUnder(targetPath, n.fullPath));
+		Tree.walk([n]).every((m) => !m.tag || moves(m)) &&
+		!(carries && isAtOrUnder(targetPath, n.fullPath));
 	const items: FlatItem[] = [];
 	const push = (item: FlatItem | null) => item && items.push(item);
 	// A moved node's folders are keyed by their new path in `workingVT`.
@@ -562,13 +580,9 @@ export function moveBlock(
 	};
 	walk(tree);
 	if (after === "") emitBlock();
-	const flat = flatten(items, workingVT);
-
 	return {
+		...flatten(items, workingVT, workingAliases),
 		tagRenames: [...renameById].map(([id, name]) => ({ id, name })),
-		virtualTags: flat.virtualTags,
-		aliases: workingAliases,
-		orderedIds: flat.orderedIds,
 		pathRemaps,
 	};
 }
@@ -584,8 +598,7 @@ export const isEffectivelySelected = (n: TagTreeNode, sel: ReadonlySet<number>):
 	(n.subtreeTagIds.length > 0 && n.subtreeTagIds.every((id) => sel.has(id)));
 
 /** The sibling paths a ctrl+drag carries as one block: the grabbed node plus every
- *  effectively-selected sibling of the same kind (pill vs folder row), in sibling order.
- *  Alias leaves never join (the real leaf owns the id). */
+ *  effectively-selected sibling of the same kind (pill vs folder row), in sibling order. */
 export function collectDragBlock(
 	tree: TagTreeNode[],
 	grabbed: TagTreeNode,
@@ -596,7 +609,7 @@ export function collectDragBlock(
 		.filter(
 			(n) =>
 				n.fullPath === grabbed.fullPath ||
-				(!n.isAlias && isLeafTag(n) === grabbedIsLeaf && isEffectivelySelected(n, selectedTagIds)),
+				(isLeafTag(n) === grabbedIsLeaf && isEffectivelySelected(n, selectedTagIds)),
 		)
 		.map((n) => n.fullPath);
 }

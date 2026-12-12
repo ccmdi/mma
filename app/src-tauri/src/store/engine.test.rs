@@ -3903,7 +3903,7 @@ fn edit_values_rename_collision_merges_rows_in_one_undoable_edit() {
 
 #[test]
 fn a_tag_merge_moves_the_map_hotkeys_and_aliases_that_named_it() {
-    use crate::store::maps::{MapKeyAction, MapKeyBinding};
+    use crate::store::maps::{Alias, MapKeyAction, MapKeyBinding};
     let mut store = setup_store_with(&[loc_with_tags(1, 0.0, 0.0, vec![])]);
     let ids = store
         .at(&MAP)
@@ -3926,7 +3926,13 @@ fn a_tag_merge_moves_the_map_hotkeys_and_aliases_that_named_it() {
                 action: MapKeyAction::ApplyTag { tag_id: c.get() },
             },
         ];
-        settings.aliases = HashMap::from([("Elsewhere/A".to_string(), a.get())]);
+        settings.aliases = HashMap::from([(
+            "Elsewhere/A".to_string(),
+            Alias {
+                tag: a.get(),
+                order: None,
+            },
+        )]);
     }
 
     store
@@ -3949,7 +3955,7 @@ fn a_tag_merge_moves_the_map_hotkeys_and_aliases_that_named_it() {
         MapKeyAction::ApplyTag { tag_id: c.get() },
         "a binding to an unmerged tag stays put"
     );
-    assert_eq!(settings.aliases["Elsewhere/A"], b.get());
+    assert_eq!(settings.aliases["Elsewhere/A"].tag, b.get());
 }
 
 #[test]
