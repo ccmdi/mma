@@ -204,32 +204,38 @@ function exportedTypes(checker, source) {
 /** Walks one promised type the same way at every depth: an `@unstable` member is skipped with
  *  everything under it, a member the new type lacks is a removal, an array is compared by
  *  element so appending is additive, an object is walked member by member so additions pass,
- *  and anything else is one assignability probe. A type pair already walked is not walked
- *  again, which also ends recursive types. */
+ *  a call is its parameters plus its return walked as a value the plugin reads, and anything
+ *  else is one assignability probe. A type pair already walked is not walked again, which also
+ *  ends recursive types. */
 function promiseWalker(checker, sources, probe, removal) {
 	const unstable = unstableIn(checker);
 	// Only the SDK's own declarations are walked; a library type is the library's promise.
-	const declaredHere = (type) =>
+	const here = (sym) => (sym?.declarations ?? []).some((d) => sources.has(d.path));
+	// A mapped type over an SDK type (`Readonly<State>`) keeps the SDK's members.
+	const declaredHere = (type, props) =>
 		type.isIntersectionType()
-			? type.getTypes().some(declaredHere)
-			: ((type.getAliasSymbol() ?? type.getSymbol())?.declarations ?? []).some((d) =>
-					sources.has(d.path),
-				);
+			? type.getTypes().some((part) => declaredHere(part, props))
+			: here(type.getAliasSymbol() ?? type.getSymbol()) || props.some(here);
 	const nullish = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
 	const seen = new Map();
 	// A generic signature cannot be related across two copies of the SDK (its indexed and
 	// conditional types defer on the type parameter), so only its presence is checked.
 	const calls = (type) => checker.getSignaturesOfType(type, ts.SignatureKind.Call);
 	const generic = (type) => calls(type).some((sig) => (sig.typeParameters ?? []).length > 0);
-	const walk = (oldType, newType, o, n, path) => {
+	const nullable = (type) => type.isUnionType() && type.getTypes().some((t) => t.flags & nullish);
+	// `out` is a value the plugin reads, such as a return: there narrowing is the additive case.
+	const walk = (oldType, newType, o, n, path, out = false) => {
 		const pairs = seen.get(oldType.id) ?? new Set();
-		if (pairs.has(newType.id)) return;
-		pairs.add(newType.id);
+		const pair = `${newType.id}${out ? "out" : "in"}`;
+		if (pairs.has(pair)) return;
+		pairs.add(pair);
 		seen.set(oldType.id, pairs);
 
-		if (oldType.isUnionType() && oldType.getTypes().some((t) => t.flags & nullish)) {
-			// An optional member that turns required narrows what a plugin may pass.
-			probe(`Extract<${o}, null | undefined>`, n, path);
+		if (nullable(oldType) || (out && nullable(newType))) {
+			// An optional member that turns required narrows what a plugin may pass, and a read
+			// that turns nullable widens what it gets.
+			if (out) probe(`Extract<${n}, null | undefined>`, o, path);
+			else probe(`Extract<${o}, null | undefined>`, n, path);
 			[oldType, newType] = [
 				checker.getNonNullableType(oldType),
 				checker.getNonNullableType(newType),
@@ -238,7 +244,8 @@ function promiseWalker(checker, sources, probe, removal) {
 		}
 		if (generic(oldType)) return;
 		if (checker.isArrayLikeType(oldType)) {
-			probe(`(${o})[number]`, `(${n})[number]`, path);
+			if (out) probe(`(${n})[number]`, `(${o})[number]`, path);
+			else probe(`(${o})[number]`, `(${n})[number]`, path);
 			return;
 		}
 		// Symbol-keyed members (`__@iterator@1234`) carry a per-generation id and are not
@@ -249,13 +256,25 @@ function promiseWalker(checker, sources, probe, removal) {
 			calls(oldType).length === 0 &&
 			checker.getSignaturesOfType(oldType, ts.SignatureKind.Construct).length === 0 &&
 			props.length > 0 &&
-			declaredHere(oldType);
+			declaredHere(oldType, props);
 		if (!structured) {
 			// A function is a value the plugin calls, so the implementation must satisfy the
-			// promised signature: new asserted assignable to old. A return may gain members,
-			// while one that loses or widens a member fails, as does a new required parameter.
-			// Data compares the other way, where widening is the additive case.
-			if (calls(oldType).length > 0) probe(n, o, path);
+			// promised signature. One signature splits into its parameters, where a new required
+			// one fails, and its return, walked like any read: it may gain members and narrow,
+			// while one that loses or widens a stable member fails. Data compares the other way,
+			// where widening is the additive case.
+			const [was, is] = [calls(oldType), calls(newType)];
+			if (was.length === 1 && is.length === 1) {
+				probe(`(...args: Parameters<${n}>) => void`, `(...args: Parameters<${o}>) => void`, path);
+				walk(
+					checker.getReturnTypeOfSignature(was[0]),
+					checker.getReturnTypeOfSignature(is[0]),
+					`ReturnType<${o}>`,
+					`ReturnType<${n}>`,
+					`${path}()`,
+					true,
+				);
+			} else if (was.length > 0 || out) probe(n, o, path);
 			else probe(o, n, path);
 			return;
 		}
@@ -269,7 +288,7 @@ function promiseWalker(checker, sources, probe, removal) {
 				continue;
 			}
 			const key = JSON.stringify(prop.name);
-			walk(propType, checker.getTypeOfSymbol(now), `(${o})[${key}]`, `(${n})[${key}]`, at);
+			walk(propType, checker.getTypeOfSymbol(now), `(${o})[${key}]`, `(${n})[${key}]`, at, out);
 		}
 	};
 	return walk;

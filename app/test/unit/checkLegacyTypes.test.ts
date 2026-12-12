@@ -12,6 +12,23 @@ const U = "\n/** @unstable */\n";
 const typesDir = join(__dirname, "../../../plugins/types");
 const sdk = prepare(readFileSync(join(typesDir, "mma.d.ts"), "utf-8"));
 
+/** The SDK with one more question a read can ask, answered through `Layer.read`'s generic
+ *  return, which a plugin reaches from the stable `Editor.get()`. */
+function withQuestion(text: string): string {
+	const edits: [string, string][] = [
+		["type Ask = \n", 'type Ask = { kind: "probe" } | \n'],
+		["type Answer = \n", 'type Answer = { kind: "probe"; probe: number[] } | \n'],
+		[
+			"read<A extends Ask>(selector: Selector, ask: A): Promise<",
+			'read<A extends Ask>(selector: Selector, ask: A): Promise<ReadResult<Extract<{ kind: "probe"; probe: number[] }, { kind: A["kind"] }>> | ',
+		],
+	];
+	return edits.reduce((out, [from, to]) => {
+		if (!out.includes(from)) throw new Error(`the SDK no longer has ${JSON.stringify(from)}`);
+		return out.replace(from, to);
+	}, text);
+}
+
 interface Case {
 	name: string;
 	before: string;
@@ -123,6 +140,19 @@ export { F };`,
 		broken: ["f"],
 	},
 	{
+		name: "passes when a function's return drops an @unstable member",
+		before: `export declare function f(): { a: string; ${U} b: number };`,
+		after: `export declare function f(): { a: string };`,
+	},
+	{
+		name: "fails when a member under a function's return loses a stable member",
+		before: `export interface S { inner: { a: string; b: number } }
+export declare function f(): Readonly<S>;`,
+		after: `export interface S { inner: { a: string } }
+export declare function f(): Readonly<S>;`,
+		broken: ["S", "f"],
+	},
+	{
 		name: "fails when a function gains a required parameter",
 		before: `export declare function f(a: string): void;`,
 		after: `export declare function f(a: string, b: number): void;`,
@@ -220,6 +250,12 @@ export interface A { consts: { P: typeof c_P } }`,
 		broken: ["N"],
 	},
 
+	{
+		name: "the SDK passes when a read learns a new question",
+		before: sdk,
+		after: withQuestion(sdk),
+		dir: typesDir,
+	},
 	{
 		name: "the SDK compares clean against itself, so no promised type is nominal",
 		before: sdk,
