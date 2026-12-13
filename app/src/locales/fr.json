@@ -1678,7 +1678,6 @@
 	"ft": "ft",
 	"has": "possède",
 	"has {field}": "possède {field}",
-	"has() takes a field name": "has() attend un nom de champ",
 	"here": "ici",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "en {fromMonth}–{toMonth}, {fromYear}–{toYear}",
 	"info": "info",
@@ -1876,5 +1875,6 @@
 	"{rate} requests/s": "{rate} requêtes/s",
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} sur {total} sélectionnés ({locations} lieux)",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} est la valeur projetée, {field} le libellé du champ. Un / crée un dossier."
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} est la valeur projetée, {field} le libellé du champ. Un / crée un dossier.",
+	"{name}() takes a field name": "{name}() attend un nom de champ"
 }

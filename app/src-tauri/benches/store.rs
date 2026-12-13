@@ -14,7 +14,7 @@
 //! `--config 'profile.bench.lto=false' --config 'profile.bench.codegen-units=16'`.
 
 use app_lib::bench_api as bench;
-use bench::{Change, Edit, Id, Location, Op, Patch, Selector};
+use bench::{Change, Edit, FilterOp, Id, Location, Op, Patch, Selector};
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput};
 use std::env;
 use std::fs;
@@ -261,6 +261,43 @@ fn selections(c: &mut Criterion) {
     g.bench_function(format!("{n}/resolve/page_and_has"), |b| {
         b.iter(|| black_box(bench::resolve_selection(&mut store, &page_and_has)));
     });
+    // Tests no index answers: every row is read and compared.
+    let scans = [
+        (
+            "column",
+            "heading",
+            FilterOp::Gt {
+                value: 180.into(),
+                tz_local: false,
+            },
+        ),
+        (
+            "extra",
+            "year",
+            FilterOp::Gte {
+                value: 2015.into(),
+                tz_local: false,
+            },
+        ),
+        (
+            "between",
+            "heading",
+            FilterOp::Between {
+                lo: 90.into(),
+                hi: 270.into(),
+                tz_local: false,
+            },
+        ),
+    ];
+    for (name, field, test) in scans {
+        let selector = Selector::Filter {
+            field: field.into(),
+            test,
+        };
+        g.bench_function(format!("{n}/resolve/scan_{name}"), |b| {
+            b.iter(|| black_box(bench::resolve_selection(&mut store, &selector)));
+        });
+    }
 
     for (name, selector) in [("tag", &tag_leaf), ("intersection", &composite)] {
         g.bench_function(format!("{n}/sync/{name}"), |b| {

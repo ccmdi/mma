@@ -23,7 +23,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::test;
 use tauri::test::MockRuntime;
 
-pub use crate::selections::{Selection, Selector};
+pub use crate::selections::{FilterOp, Selection, Selector};
 pub use crate::store::engine::{Answer, Mutation, RenderRequest, Store};
 pub use crate::types::{Location, LocationFlags};
 pub use mma_algebra::{Change, Edit, Id, Op, Patch};

@@ -1580,7 +1580,6 @@
 	"ft": "英尺",
 	"has": "有",
 	"has {field}": "有 {field}",
-	"has() takes a field name": "has() 需要字段名",
 	"here": "这里",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "{fromMonth}–{toMonth}，{fromYear}–{toYear}",
 	"info": "信息",
@@ -1732,5 +1731,6 @@
 	"{rate} requests/s": "{rate} 请求/秒",
 	"{rate}/s": "{rate}/秒",
 	"{selected} of {total} selected ({locations} locations)": "已选 {selected} / {total}（{locations} 个位置）",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} 为投影值，{field} 为字段名。/ 会创建文件夹。"
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} 为投影值，{field} 为字段名。/ 会创建文件夹。",
+	"{name}() takes a field name": "{name}() 需要字段名"
 }

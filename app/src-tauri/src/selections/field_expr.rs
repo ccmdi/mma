@@ -1,21 +1,30 @@
-//! The field expression language: field references, arithmetic, comparisons, parens and
-//! a few functions, one expression wide. Parsed once per op, evaluated per row in the
-//! store. Used to assign a computed value in a bulk set, and to score a location when
-//! duplicates are merged or pruned.
+//! The expression language: one grammar for every test, score and computed value over a
+//! location's fields, parsed once where its text enters and evaluated per row.
 //!
-//! `true` and `false` are literals a comparison can name; everywhere a number is wanted
-//! they read as 1 and 0, as does a boolean field, so a predicate is a term you can add to
-//! a score. A field reads as a number the way a filter reads it: a numeric string as its
-//! number, a list as its length. Comparison semantics are [`compare_filter`]'s, so `>`
-//! here means what `>` means in a filter.
+//! A field reads as its value, `local(x)` as a timestamp on the location's own clock.
+//! Comparisons, `between`, `contains` and `has` are tests. A test the row cannot answer, a
+//! field it lacks or a list test of a scalar, is unknown; `!` keeps it unknown and `&&`
+//! and `||` follow three-valued logic, so a predicate keeps only the rows it holds for.
+//! Numbers compare as numbers, numeric text as its number, other values by their text,
+//! and a list by its length except under `contains`. Where a number is wanted a truth
+//! reads as 1 or 0, an unknown one as 0, and a list as its length.
 
+use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
+use std::iter;
+use std::ops::Not;
+use std::str::FromStr;
 
-use super::{as_f64, compare_filter, FilterOp};
+use mma_algebra::number_value;
+use serde::Deserialize;
+use serde_json::Value;
 
+use super::{as_f64, order, tree, val_eq, FilterOp, RowRef};
 use crate::types::AppError;
+use crate::util::{tz_offset_seconds, unix_to_hour_min, unix_to_month_day};
 
-/// Why an expression failed to parse.
+/// A syntax or argument error in an expression.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(
     tag = "kind",
@@ -30,7 +39,7 @@ pub enum ExprError {
     ChainedComparison,
     UnexpectedEnd,
     MissingLeftOperand,
-    HasTakesFieldName,
+    TakesFieldName { name: String },
     UnknownFunction { name: String },
     WrongArgCount { name: String, expected: u32 },
     UnexpectedToken { token: String },
@@ -57,7 +66,7 @@ impl Display for ExprError {
             ExprError::ChainedComparison => f.write_str("chained comparison"),
             ExprError::UnexpectedEnd => f.write_str("unexpected end of expression"),
             ExprError::MissingLeftOperand => f.write_str("missing left operand"),
-            ExprError::HasTakesFieldName => f.write_str("has() takes a field name"),
+            ExprError::TakesFieldName { name } => write!(f, "{name}() takes a field name"),
             ExprError::UnknownFunction { name } => write!(f, "unknown function {name:?}"),
             ExprError::WrongArgCount { name, expected } => {
                 write!(f, "{name}() takes {expected} arguments")
@@ -76,34 +85,75 @@ impl From<ExprError> for AppError {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
-    Num(f64),
-    Bool(bool),
-    Str(String),
-    Field(String),
-    /// `has(field)`: 1 when the field resolves to a non-null value, 0 otherwise. Never
-    /// skips the row, which is the whole point -- absence is an answer, not a failure.
-    Has(String),
-    Neg(Box<Expr>),
-    Bin(Op, Box<Expr>, Box<Expr>),
-    Cmp(Cmp, Box<Expr>, Box<Expr>),
-    /// Lazy: only the taken branch is evaluated, so `if(has(x), x * 2, 0)` is safe.
-    If(Box<Expr>, Box<Expr>, Box<Expr>),
-    Call(Func, Vec<Expr>),
+/// The clock a timestamp is read on: the world's, or the location's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    Utc,
+    Local,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A field by name, read on a clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldRef {
+    pub key: String,
+    pub clock: Clock,
+}
+
+impl FieldRef {
+    /// What `row` holds here, absent when it holds nothing. On the local clock a timestamp
+    /// reads in the location's own timezone, absent when it has none.
+    fn read(&self, row: &RowRef) -> Option<Value> {
+        match self.clock {
+            Clock::Utc => row.resolve_field(&self.key),
+            Clock::Local => {
+                let (value, zone) = row.resolve_field_and_tz(&self.key);
+                let at = as_f64(&value?)?;
+                Some(Value::from(at + f64::from(tz_offset_seconds(&zone?, at)?)))
+            }
+        }
+    }
+}
+
+/// An expression over a location's fields: a test, a score or a computed value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    /// A number, text, `true`, `false` or `null`.
+    Lit(Value),
+    Field(FieldRef),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    /// An operator over its arguments; a test reads its first argument against the rest.
+    Op(Op, Vec<Expr>),
+}
+
+/// How an operator is spelled: between its two operands at a precedence, or as a call.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Infix(u8),
+    Call(usize),
+}
+
+/// An operator: arithmetic, a join of truths, a test, or a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
+    Or,
+    And,
+    Eq,
+    Neq,
+    Gte,
+    Lte,
+    Gt,
+    Lt,
     Add,
     Sub,
     Mul,
     Div,
     Rem,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Func {
+    Between,
+    Contains,
+    Has,
+    /// Lazy: only the taken branch is evaluated, so `if(has(x), x * 2, 0)` is safe.
+    If,
     Mod,
     Clamp,
     Abs,
@@ -111,40 +161,455 @@ pub enum Func {
     Max,
     Round,
     Floor,
+    /// A date as `MM-DD`, its year dropped; a range over it wraps the new year.
+    MonthDay,
+    /// A timestamp as `HH:MM`, its date dropped; a range over it wraps midnight.
+    TimeOfDay,
 }
 
-impl Func {
-    fn named(name: &str) -> Option<Func> {
-        Some(match name {
-            "mod" => Func::Mod,
-            "clamp" => Func::Clamp,
-            "abs" => Func::Abs,
-            "min" => Func::Min,
-            "max" => Func::Max,
-            "round" => Func::Round,
-            "floor" => Func::Floor,
-            _ => return None,
-        })
+impl Op {
+    /// Every operator by its spelling. Two-character symbols come first so `>=` never
+    /// tokenizes as `>` followed by a stray `=`.
+    const ALL: [(Op, &'static str, Form); 26] = [
+        (Op::Or, "||", Form::Infix(1)),
+        (Op::And, "&&", Form::Infix(2)),
+        (Op::Eq, "==", Form::Infix(3)),
+        (Op::Neq, "!=", Form::Infix(3)),
+        (Op::Gte, ">=", Form::Infix(3)),
+        (Op::Lte, "<=", Form::Infix(3)),
+        (Op::Gt, ">", Form::Infix(3)),
+        (Op::Lt, "<", Form::Infix(3)),
+        (Op::Add, "+", Form::Infix(4)),
+        (Op::Sub, "-", Form::Infix(4)),
+        (Op::Mul, "*", Form::Infix(5)),
+        (Op::Div, "/", Form::Infix(5)),
+        (Op::Rem, "%", Form::Infix(5)),
+        (Op::Between, "between", Form::Call(3)),
+        (Op::Contains, "contains", Form::Call(2)),
+        (Op::Has, "has", Form::Call(1)),
+        (Op::If, "if", Form::Call(3)),
+        (Op::Mod, "mod", Form::Call(2)),
+        (Op::Clamp, "clamp", Form::Call(3)),
+        (Op::Abs, "abs", Form::Call(1)),
+        (Op::Min, "min", Form::Call(2)),
+        (Op::Max, "max", Form::Call(2)),
+        (Op::Round, "round", Form::Call(1)),
+        (Op::Floor, "floor", Form::Call(1)),
+        (Op::MonthDay, "monthDay", Form::Call(1)),
+        (Op::TimeOfDay, "timeOfDay", Form::Call(1)),
+    ];
+
+    /// This operator over `args`.
+    pub fn of(self, args: impl IntoIterator<Item = Expr>) -> Expr {
+        Expr::Op(self, args.into_iter().collect())
     }
 
-    fn arity(self) -> usize {
-        match self {
-            Func::Clamp => 3,
-            Func::Mod | Func::Min | Func::Max => 2,
-            Func::Abs | Func::Round | Func::Floor => 1,
+    fn spelled(self) -> (&'static str, Form) {
+        let (_, spelling, form) = Op::ALL.iter().find(|(op, ..)| *op == self).expect("listed");
+        (spelling, *form)
+    }
+
+    fn precedence(self) -> u8 {
+        match self.spelled().1 {
+            Form::Infix(level) => level,
+            Form::Call(_) => 7,
         }
+    }
+
+    /// Whether the operator tests its first argument rather than computing a value.
+    pub fn tests(self) -> bool {
+        matches!(
+            self,
+            Op::Eq
+                | Op::Neq
+                | Op::Gte
+                | Op::Lte
+                | Op::Gt
+                | Op::Lt
+                | Op::Between
+                | Op::Contains
+                | Op::Has
+        )
+    }
+
+    /// Whether the operator reads a place on a cycle rather than a number.
+    pub fn cyclic(self) -> bool {
+        matches!(self, Op::MonthDay | Op::TimeOfDay)
+    }
+
+    /// Whether `args` pass this test on `row`; unknown when the row cannot say.
+    fn holds(self, args: &[Expr], row: &RowRef) -> Option<bool> {
+        let subject = args.first()?.operand(row);
+        if self == Op::Has {
+            return Some(subject.is_some());
+        }
+        let subject = subject?;
+        let first = args.get(1)?.operand(row)?;
+        let length;
+        let subject = match subject.as_array() {
+            Some(members) if self == Op::Contains => {
+                return Some(members.iter().any(|member| val_eq(member, &first)))
+            }
+            Some(members) => {
+                length = Value::from(members.len() as f64);
+                &length
+            }
+            None if self == Op::Contains => return None,
+            None => &*subject,
+        };
+        let against = |bound: &Value| order(subject, bound);
+        Some(match self {
+            Op::Eq => val_eq(subject, &first),
+            Op::Neq => !val_eq(subject, &first),
+            Op::Gt => against(&first) == Ordering::Greater,
+            Op::Lt => against(&first) == Ordering::Less,
+            Op::Gte => against(&first) != Ordering::Less,
+            Op::Lte => against(&first) != Ordering::Greater,
+            _ => {
+                let last = args.get(2)?.operand(row)?;
+                let from = against(&first) != Ordering::Less;
+                let to = against(&last) != Ordering::Greater;
+                let cyclic = matches!(args[0], Expr::Op(op, _) if op.cyclic());
+                if cyclic && order(&first, &last) == Ordering::Greater {
+                    from || to
+                } else {
+                    from && to
+                }
+            }
+        })
     }
 
     fn apply(self, a: &[f64]) -> f64 {
         match self {
-            Func::Mod => ((a[0] % a[1]) + a[1]) % a[1],
-            Func::Clamp => a[0].max(a[1]).min(a[2]),
-            Func::Abs => a[0].abs(),
-            Func::Min => a[0].min(a[1]),
-            Func::Max => a[0].max(a[1]),
+            Op::Add => a[0] + a[1],
+            Op::Sub => a[0] - a[1],
+            Op::Mul => a[0] * a[1],
+            Op::Div => a[0] / a[1],
+            Op::Rem => a[0] % a[1],
+            Op::Mod => ((a[0] % a[1]) + a[1]) % a[1],
+            Op::Clamp => a[0].max(a[1]).min(a[2]),
+            Op::Abs => a[0].abs(),
+            Op::Min => a[0].min(a[1]),
+            Op::Max => a[0].max(a[1]),
             // JS Math.round: halves go up, so -2.5 rounds to -2.
-            Func::Round => (a[0] + 0.5).floor(),
-            Func::Floor => a[0].floor(),
+            Op::Round => (a[0] + 0.5).floor(),
+            _ => a[0].floor(),
+        }
+    }
+
+    /// Where `value` falls on this operator's cycle.
+    fn place(self, value: &Value) -> Option<String> {
+        let seconds = match value.as_array() {
+            Some(members) => Some(members.len() as f64),
+            None => as_f64(value),
+        };
+        if self == Op::TimeOfDay {
+            let (h, m) = unix_to_hour_min(seconds?);
+            return Some(format!("{h:02}:{m:02}"));
+        }
+        if let Some(at) = seconds {
+            let (m, d) = unix_to_month_day(at);
+            return Some(format!("{m:02}-{d:02}"));
+        }
+        let text = value
+            .as_str()
+            .filter(|t| t.len() >= 7 && t.as_bytes()[4] == b'-')?;
+        Some(match text.get(5..10) {
+            Some(day) => day.to_string(),
+            None => format!("{}-01", text.get(5..7)?),
+        })
+    }
+}
+
+impl Not for Expr {
+    type Output = Expr;
+    fn not(self) -> Expr {
+        Expr::Not(Box::new(self))
+    }
+}
+
+fn flag(truth: bool) -> f64 {
+    f64::from(u8::from(truth))
+}
+
+impl Expr {
+    /// The field `key` names, read on `clock`.
+    pub fn field(key: impl Into<String>, clock: Clock) -> Expr {
+        Expr::Field(FieldRef {
+            key: key.into(),
+            clock,
+        })
+    }
+
+    /// A literal. A whole number is held as an integer, and a list or an object, which no
+    /// test can match, reads as `null`.
+    pub fn lit(value: impl Into<Value>) -> Expr {
+        Expr::Lit(match value.into() {
+            Value::Array(_) | Value::Object(_) => Value::Null,
+            Value::Number(n) => n.as_f64().map_or(Value::Null, number_value),
+            scalar => scalar,
+        })
+    }
+
+    /// This expression with every field read through `field` instead.
+    pub fn with_fields(&self, field: &mut impl FnMut(&FieldRef) -> FieldRef) -> Expr {
+        match self {
+            Expr::Lit(value) => Expr::Lit(value.clone()),
+            Expr::Field(read) => Expr::Field(field(read)),
+            Expr::Neg(arg) => Expr::Neg(Box::new(arg.with_fields(field))),
+            Expr::Not(arg) => Expr::Not(Box::new(arg.with_fields(field))),
+            Expr::Op(op, args) => {
+                Expr::Op(*op, args.iter().map(|arg| arg.with_fields(field)).collect())
+            }
+        }
+    }
+
+    /// Whether the expression holds for `row`; an unknown answer does not.
+    pub fn holds(&self, row: &RowRef) -> bool {
+        self.truth(row) == Some(true)
+    }
+
+    /// The expression as a number for `row`. `None` when a field it reads is missing or no
+    /// number, or the result is not finite: that row is skipped.
+    pub fn number(&self, row: &RowRef) -> Option<f64> {
+        self.numeric(row).filter(|n| n.is_finite())
+    }
+
+    fn truth(&self, row: &RowRef) -> Option<bool> {
+        match self {
+            Expr::Op(op, args) if op.tests() => op.holds(args, row),
+            Expr::Op(join @ (Op::And | Op::Or), args) => {
+                let settles = *join == Op::Or;
+                let mut known = true;
+                for arg in args {
+                    match arg.truth(row) {
+                        Some(truth) if truth == settles => return Some(settles),
+                        Some(_) => {}
+                        None => known = false,
+                    }
+                }
+                known.then_some(!settles)
+            }
+            Expr::Not(arg) => arg.truth(row).map(|truth| !truth),
+            other => other.numeric(row).map(|n| n != 0.0),
+        }
+    }
+
+    /// The branch an `if` over `args` takes on `row`.
+    fn taken<'e>(&self, args: &'e [Expr], row: &RowRef) -> Option<&'e Expr> {
+        let branch = if args[0].numeric(row)? != 0.0 { 1 } else { 2 };
+        Some(&args[branch])
+    }
+
+    /// A test's operand keeps its kind, so `panoId == "abc"` compares text and `zoom > 1`
+    /// compares numbers.
+    fn operand(&self, row: &RowRef) -> Option<Cow<'_, Value>> {
+        match self {
+            Expr::Lit(value) => Some(Cow::Borrowed(value)),
+            Expr::Field(field) => field.read(row).map(Cow::Owned),
+            Expr::Op(cycle, args) if cycle.cyclic() => {
+                let value = args.first()?.operand(row)?;
+                cycle.place(&value).map(|place| Cow::Owned(place.into()))
+            }
+            Expr::Op(Op::If, args) => self.taken(args, row)?.operand(row),
+            other => other.numeric(row).map(|n| Cow::Owned(Value::from(n))),
+        }
+    }
+
+    fn numeric(&self, row: &RowRef) -> Option<f64> {
+        Some(match self {
+            Expr::Lit(Value::Bool(b)) => flag(*b),
+            Expr::Lit(value) => value.as_f64()?,
+            Expr::Field(field) => match field.read(row)? {
+                Value::Bool(b) => flag(b),
+                Value::Array(items) => items.len() as f64,
+                v => as_f64(&v)?,
+            },
+            Expr::Neg(arg) => -arg.numeric(row)?,
+            Expr::Not(_) => flag(self.holds(row)),
+            Expr::Op(op, _) if op.tests() || matches!(op, Op::And | Op::Or) => {
+                flag(self.holds(row))
+            }
+            Expr::Op(op, _) if op.cyclic() => return None,
+            Expr::Op(Op::If, args) => self.taken(args, row)?.numeric(row)?,
+            Expr::Op(op, args) => {
+                let values = args
+                    .iter()
+                    .map(|arg| arg.numeric(row))
+                    .collect::<Option<Vec<_>>>()?;
+                op.apply(&values)
+            }
+        })
+    }
+
+    fn precedence(&self) -> u8 {
+        match self {
+            Expr::Op(op, _) => op.precedence(),
+            Expr::Neg(_) | Expr::Not(_) => 6,
+            Expr::Lit(Value::Number(n)) if n.as_f64().is_some_and(|n| n < 0.0) => 6,
+            _ => 7,
+        }
+    }
+}
+
+/// Every stored filter operator by name, as the test it spells: negated, or over a cycle.
+const FILTER_OPS: [(&str, Op, bool, Option<Op>); 13] = [
+    ("has", Op::Has, false, None),
+    ("nothas", Op::Has, true, None),
+    ("eq", Op::Eq, false, None),
+    ("neq", Op::Neq, false, None),
+    ("contains", Op::Contains, false, None),
+    ("notcontains", Op::Contains, true, None),
+    ("gt", Op::Gt, false, None),
+    ("lt", Op::Lt, false, None),
+    ("gte", Op::Gte, false, None),
+    ("lte", Op::Lte, false, None),
+    ("between", Op::Between, false, None),
+    ("between_anyyear", Op::Between, false, Some(Op::MonthDay)),
+    ("between_anytime", Op::Between, false, Some(Op::TimeOfDay)),
+];
+
+impl FilterOp {
+    /// The expression this test of `field` spells.
+    pub fn expr(&self, field: &str) -> Expr {
+        let stored = serde_json::to_value(self).expect("a filter test is JSON");
+        let &(_, test, negated, cycle) = FILTER_OPS
+            .iter()
+            .find(|(name, ..)| stored["op"] == *name)
+            .expect("every filter operator is listed");
+        let clock = match stored["tzLocal"] {
+            Value::Bool(true) => Clock::Local,
+            _ => Clock::Utc,
+        };
+        let field = Expr::field(field, clock);
+        let subject = match cycle {
+            Some(cycle) => cycle.of([field]),
+            None => field,
+        };
+        let operands = ["value", "lo", "hi"]
+            .into_iter()
+            .filter_map(|name| stored.get(name))
+            .map(|operand| Expr::lit(operand.clone()));
+        let test = test.of(iter::once(subject).chain(operands));
+        if negated {
+            !test
+        } else {
+            test
+        }
+    }
+
+    /// The field and stored test `expr` spells, when it is one test of one field against
+    /// literals that a stored test says exactly.
+    pub fn spelling(expr: &Expr) -> Option<(String, FilterOp)> {
+        let (negated, inner) = match expr {
+            Expr::Not(inner) => (true, &**inner),
+            inner => (false, inner),
+        };
+        let Expr::Op(test, args) = inner else {
+            return None;
+        };
+        let (subject, operands) = args.split_first()?;
+        let (cycle, field) = match subject {
+            Expr::Field(field) => (None, field),
+            Expr::Op(cycle, read) => match read.as_slice() {
+                [Expr::Field(field)] => (Some(*cycle), field),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let (name, ..) = FILTER_OPS
+            .iter()
+            .find(|(_, op, not, on)| (*op, *not, *on) == (*test, negated, cycle))?;
+        let operands = operands.iter().map(|operand| match operand {
+            Expr::Lit(value) => Some(value.clone()),
+            _ => None,
+        });
+        let mut stored = serde_json::Map::from_iter([("op".to_string(), (*name).into())]);
+        if field.clock == Clock::Local {
+            stored.insert("tzLocal".into(), true.into());
+        }
+        let names: &[&str] = match test {
+            Op::Between => &["lo", "hi"],
+            _ => &["value"],
+        };
+        for (name, operand) in names.iter().zip(operands) {
+            stored.insert((*name).to_string(), operand?);
+        }
+        let stored: FilterOp = serde_json::from_value(stored.into()).ok()?;
+        (stored.expr(&field.key) == *expr).then(|| (field.key.clone(), stored))
+    }
+}
+
+/// A quoted token's text: a backslash before the quote or another backslash.
+fn quoted(text: &str, quote: char) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(quote);
+    for c in text.chars() {
+        if c == quote || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push(quote);
+    out
+}
+
+/// Prints text that parses back to an equal expression.
+impl Display for Expr {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let operand = |f: &mut Formatter<'_>, expr: &Expr, least: u8| {
+            if expr.precedence() < least {
+                write!(f, "({expr})")
+            } else {
+                write!(f, "{expr}")
+            }
+        };
+        match self {
+            Expr::Lit(Value::String(text)) => f.write_str(&quoted(text, '"')),
+            Expr::Lit(Value::Number(n)) => {
+                f.write_str(&tree::number(n.as_f64().unwrap_or_default()))
+            }
+            Expr::Lit(value) => write!(f, "{value}"),
+            Expr::Field(field) => {
+                let key = field.key.as_str();
+                let plain = key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && !matches!(key, "true" | "false" | "null");
+                let symbol = if plain {
+                    Cow::Borrowed(key)
+                } else {
+                    Cow::Owned(quoted(key, '`'))
+                };
+                match field.clock {
+                    Clock::Utc => f.write_str(&symbol),
+                    Clock::Local => write!(f, "local({symbol})"),
+                }
+            }
+            Expr::Neg(arg) => {
+                f.write_str("-")?;
+                operand(f, arg, 7)
+            }
+            Expr::Not(arg) => {
+                f.write_str("!")?;
+                operand(f, arg, 6)
+            }
+            Expr::Op(op, args) => match op.spelled() {
+                (symbol, Form::Infix(level)) => {
+                    operand(f, &args[0], if level == 3 { 4 } else { level })?;
+                    write!(f, " {symbol} ")?;
+                    operand(f, &args[1], level + 1)
+                }
+                (name, Form::Call(_)) => {
+                    write!(f, "{name}(")?;
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            f.write_str(", ")?;
+                        }
+                        write!(f, "{arg}")?;
+                    }
+                    f.write_str(")")
+                }
+            },
         }
     }
 }
@@ -154,27 +619,52 @@ enum Token {
     Num(f64),
     Str(String),
     Ident(String),
-    Cmp(Cmp),
-    Op(char),
+    /// A backquoted field name, never a keyword.
+    Symbol(String),
+    Op(Op),
+    Punct(char),
 }
 
 fn tokenize(src: &str) -> ExprResult<Vec<Token>> {
     let chars: Vec<char> = src.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
+    let quoted = |i: &mut usize, close: char| -> ExprResult<String> {
+        let mut text = String::new();
+        loop {
+            let ch = *chars.get(*i).ok_or(ExprError::UnterminatedString)?;
+            *i += 1;
+            match ch {
+                '\\' => {
+                    text.push(*chars.get(*i).ok_or(ExprError::UnterminatedString)?);
+                    *i += 1;
+                }
+                ch if ch == close => return Ok(text),
+                ch => text.push(ch),
+            }
+        }
+    };
+    let digits = |i: &mut usize| {
+        while chars.get(*i).is_some_and(char::is_ascii_digit) {
+            *i += 1;
+        }
+    };
     while i < chars.len() {
         let c = chars[i];
         if c.is_whitespace() {
             i += 1;
         } else if c.is_ascii_digit() || c == '.' {
             let start = i;
-            while i < chars.len() && chars[i].is_ascii_digit() {
+            digits(&mut i);
+            if chars.get(i) == Some(&'.') {
                 i += 1;
+                digits(&mut i);
             }
-            if i < chars.len() && chars[i] == '.' {
-                i += 1;
-                while i < chars.len() && chars[i].is_ascii_digit() {
-                    i += 1;
+            if chars[i - 1].is_ascii_digit() && matches!(chars.get(i), Some('e' | 'E')) {
+                let sign = usize::from(matches!(chars.get(i + 1), Some('+' | '-')));
+                if chars.get(i + 1 + sign).is_some_and(char::is_ascii_digit) {
+                    i += 1 + sign;
+                    digits(&mut i);
                 }
             }
             let text: String = chars[start..i].iter().collect();
@@ -188,40 +678,31 @@ fn tokenize(src: &str) -> ExprResult<Vec<Token>> {
             }
         } else if c.is_ascii_alphabetic() || c == '_' {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+            while chars
+                .get(i)
+                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_')
+            {
                 i += 1;
             }
             tokens.push(Token::Ident(chars[start..i].iter().collect()));
-        } else if c == '"' {
+        } else if c == '"' || c == '`' {
             i += 1;
-            let mut text = String::new();
-            loop {
-                let Some(&ch) = chars.get(i) else {
-                    return Err(ExprError::UnterminatedString);
-                };
-                i += 1;
-                match ch {
-                    '"' => break,
-                    '\\' => {
-                        let Some(&esc) = chars.get(i) else {
-                            return Err(ExprError::UnterminatedString);
-                        };
-                        i += 1;
-                        text.push(esc);
-                    }
-                    _ => text.push(ch),
-                }
-            }
-            tokens.push(Token::Str(text));
-        } else if let Some(&(symbol, op)) = CMPS.iter().find(|(symbol, _)| {
-            symbol
-                .chars()
-                .eq(chars[i..].iter().take(symbol.len()).copied())
+            let text = quoted(&mut i, c)?;
+            tokens.push(if c == '"' {
+                Token::Str(text)
+            } else {
+                Token::Symbol(text)
+            });
+        } else if let Some(&(op, symbol, _)) = Op::ALL.iter().find(|(_, symbol, form)| {
+            matches!(form, Form::Infix(_))
+                && symbol
+                    .chars()
+                    .eq(chars[i..].iter().take(symbol.len()).copied())
         }) {
-            tokens.push(Token::Cmp(op));
+            tokens.push(Token::Op(op));
             i += symbol.len();
-        } else if "+-*/%(),".contains(c) {
-            tokens.push(Token::Op(c));
+        } else if "(),!".contains(c) {
+            tokens.push(Token::Punct(c));
             i += 1;
         } else {
             return Err(ExprError::UnexpectedCharacter {
@@ -233,54 +714,6 @@ fn tokenize(src: &str) -> ExprResult<Vec<Token>> {
     Ok(tokens)
 }
 
-/// A comparison between two operands. Its truth is the filter predicate's, so `>` here
-/// means what `>` means in a filter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cmp {
-    Eq,
-    Neq,
-    Gt,
-    Lt,
-    Gte,
-    Lte,
-}
-
-impl Cmp {
-    fn predicate(self, value: serde_json::Value) -> FilterOp {
-        match self {
-            Cmp::Eq => FilterOp::Eq { value },
-            Cmp::Neq => FilterOp::Neq { value },
-            Cmp::Gt => FilterOp::Gt {
-                value,
-                tz_local: false,
-            },
-            Cmp::Lt => FilterOp::Lt {
-                value,
-                tz_local: false,
-            },
-            Cmp::Gte => FilterOp::Gte {
-                value,
-                tz_local: false,
-            },
-            Cmp::Lte => FilterOp::Lte {
-                value,
-                tz_local: false,
-            },
-        }
-    }
-}
-
-/// Every comparison operator by its spelling. Two-character forms come first so `>=`
-/// never tokenizes as `>` followed by a stray `=`.
-const CMPS: [(&str, Cmp); 6] = [
-    ("==", Cmp::Eq),
-    ("!=", Cmp::Neq),
-    (">=", Cmp::Gte),
-    ("<=", Cmp::Lte),
-    (">", Cmp::Gt),
-    ("<", Cmp::Lt),
-];
-
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -291,12 +724,12 @@ impl Parser {
         self.tokens.get(self.pos)
     }
 
-    fn is_op(&self, c: char) -> bool {
-        matches!(self.peek(), Some(Token::Op(o)) if *o == c)
+    fn is(&self, c: char) -> bool {
+        self.peek() == Some(&Token::Punct(c))
     }
 
-    fn expect_op(&mut self, c: char) -> ExprResult<()> {
-        if !self.is_op(c) {
+    fn expect(&mut self, c: char) -> ExprResult<()> {
+        if !self.is(c) {
             return Err(ExprError::ExpectedSymbol {
                 symbol: c.to_string(),
             });
@@ -309,239 +742,167 @@ impl Parser {
     /// paren is already consumed.
     fn arg_list(&mut self) -> ExprResult<Vec<Expr>> {
         let mut args = Vec::new();
-        if !self.is_op(')') {
-            args.push(self.comparison()?);
-            while self.is_op(',') {
+        if !self.is(')') {
+            args.push(self.joined(1)?);
+            while self.is(',') {
                 self.pos += 1;
-                args.push(self.comparison()?);
+                args.push(self.joined(1)?);
             }
         }
-        self.expect_op(')')?;
+        self.expect(')')?;
         Ok(args)
     }
 
-    /// One comparison, non-associative: `a < b < c` is a mistake, not a chain.
-    fn comparison(&mut self) -> ExprResult<Expr> {
-        let left = self.additive()?;
-        let Some(Token::Cmp(op)) = self.peek().cloned() else {
-            return Ok(left);
-        };
-        self.pos += 1;
-        let right = self.additive()?;
-        if let Some(Token::Cmp(_)) = self.peek() {
-            return Err(ExprError::ChainedComparison);
+    /// The operators at `level` over the next level down: left to right, except that a
+    /// comparison never chains, so `a < b < c` is a mistake.
+    fn joined(&mut self, level: u8) -> ExprResult<Expr> {
+        if level > 5 {
+            return self.unary();
         }
-        Ok(Expr::Cmp(op, Box::new(left), Box::new(right)))
-    }
-
-    fn additive(&mut self) -> ExprResult<Expr> {
-        let mut left = self.multiplicative()?;
-        loop {
-            let op = if self.is_op('+') {
-                Op::Add
-            } else if self.is_op('-') {
-                Op::Sub
-            } else {
-                return Ok(left);
-            };
+        let mut left = self.joined(level + 1)?;
+        while let Some(&Token::Op(op)) = self.peek() {
+            if op.precedence() != level {
+                break;
+            }
             self.pos += 1;
-            left = Expr::Bin(op, Box::new(left), Box::new(self.multiplicative()?));
+            left = op.of([left, self.joined(level + 1)?]);
+            if level == 3 {
+                return match self.peek() {
+                    Some(Token::Op(next)) if next.precedence() == 3 => {
+                        Err(ExprError::ChainedComparison)
+                    }
+                    _ => Ok(left),
+                };
+            }
         }
-    }
-
-    fn multiplicative(&mut self) -> ExprResult<Expr> {
-        let mut left = self.unary()?;
-        loop {
-            let op = if self.is_op('*') {
-                Op::Mul
-            } else if self.is_op('/') {
-                Op::Div
-            } else if self.is_op('%') {
-                Op::Rem
-            } else {
-                return Ok(left);
-            };
-            self.pos += 1;
-            left = Expr::Bin(op, Box::new(left), Box::new(self.unary()?));
-        }
+        Ok(left)
     }
 
     fn unary(&mut self) -> ExprResult<Expr> {
-        if self.is_op('-') {
+        if self.is('!') {
             self.pos += 1;
-            return Ok(Expr::Neg(Box::new(self.unary()?)));
+            return Ok(!self.unary()?);
+        }
+        if self.peek() == Some(&Token::Op(Op::Sub)) {
+            self.pos += 1;
+            return Ok(match self.unary()? {
+                Expr::Lit(Value::Number(n)) => Expr::lit(-n.as_f64().unwrap_or_default()),
+                arg => Expr::Neg(Box::new(arg)),
+            });
         }
         self.primary()
     }
 
     fn primary(&mut self) -> ExprResult<Expr> {
         let tok = self.peek().cloned().ok_or(ExprError::UnexpectedEnd)?;
+        self.pos += 1;
         match tok {
-            Token::Num(v) => {
-                self.pos += 1;
-                Ok(Expr::Num(v))
-            }
-            Token::Str(text) => {
-                self.pos += 1;
-                Ok(Expr::Str(text))
-            }
-            Token::Cmp(_) => Err(ExprError::MissingLeftOperand),
+            Token::Num(v) => Ok(Expr::lit(v)),
+            Token::Str(text) => Ok(Expr::lit(text)),
+            Token::Symbol(name) => Ok(Expr::field(name, Clock::Utc)),
+            Token::Op(op) if op.precedence() == 3 => Err(ExprError::MissingLeftOperand),
+            Token::Ident(name) if !self.is('(') => Ok(match name.as_str() {
+                "true" => Expr::lit(true),
+                "false" => Expr::lit(false),
+                "null" => Expr::Lit(Value::Null),
+                _ => Expr::field(name, Clock::Utc),
+            }),
             Token::Ident(name) => {
                 self.pos += 1;
-                if !self.is_op('(') {
+                let args = self.arg_list()?;
+                if matches!(name.as_str(), "local" | "has") {
+                    let Ok([Expr::Field(field)]) = <[Expr; 1]>::try_from(args) else {
+                        return Err(ExprError::TakesFieldName { name });
+                    };
                     return Ok(match name.as_str() {
-                        "true" => Expr::Bool(true),
-                        "false" => Expr::Bool(false),
-                        _ => Expr::Field(name),
+                        "local" if field.clock == Clock::Utc => {
+                            Expr::field(field.key, Clock::Local)
+                        }
+                        "local" => return Err(ExprError::TakesFieldName { name }),
+                        _ => Op::Has.of([Expr::Field(field)]),
                     });
                 }
-                if name == "has" {
-                    self.pos += 1;
-                    let Some(Token::Ident(field)) = self.peek().cloned() else {
-                        return Err(ExprError::HasTakesFieldName);
-                    };
-                    self.pos += 1;
-                    self.expect_op(')')?;
-                    return Ok(Expr::Has(field));
-                }
-                if name == "if" {
-                    self.pos += 1;
-                    let args = self.arg_list()?;
-                    let [cond, then, otherwise]: [Expr; 3] =
-                        args.try_into().map_err(|_| ExprError::WrongArgCount {
-                            name: "if".into(),
-                            expected: 3,
-                        })?;
-                    return Ok(Expr::If(
-                        Box::new(cond),
-                        Box::new(then),
-                        Box::new(otherwise),
-                    ));
-                }
-                let func =
-                    Func::named(&name).ok_or(ExprError::UnknownFunction { name: name.clone() })?;
-                self.pos += 1;
-                let args = self.arg_list()?;
-                let n = func.arity();
-                if args.len() != n {
+                let (op, arity) = Op::ALL
+                    .iter()
+                    .find_map(|(op, spelling, form)| match form {
+                        Form::Call(arity) if *spelling == name => Some((*op, *arity)),
+                        _ => None,
+                    })
+                    .ok_or(ExprError::UnknownFunction { name: name.clone() })?;
+                if args.len() != arity {
                     return Err(ExprError::WrongArgCount {
                         name,
-                        expected: n as u32,
+                        expected: arity as u32,
                     });
                 }
-                Ok(Expr::Call(func, args))
+                Ok(op.of(args))
             }
-            Token::Op('(') => {
-                self.pos += 1;
-                let inner = self.comparison()?;
-                self.expect_op(')')?;
+            Token::Punct('(') => {
+                let inner = self.joined(1)?;
+                self.expect(')')?;
                 Ok(inner)
             }
-            Token::Op(c) => Err(ExprError::UnexpectedToken {
+            Token::Op(op) => Err(ExprError::UnexpectedToken {
+                token: op.spelled().0.to_string(),
+            }),
+            Token::Punct(c) => Err(ExprError::UnexpectedToken {
                 token: c.to_string(),
             }),
         }
     }
 }
 
-/// Parse an expression such as `mod(sunAzimuth + 180, 360)`.
-pub fn parse(src: &str) -> ExprResult<Expr> {
-    let mut p = Parser {
-        tokens: tokenize(src)?,
-        pos: 0,
-    };
-    let expr = p.comparison()?;
-    if let Some(tok) = p.peek() {
-        let text = match tok {
-            Token::Num(v) => v.to_string(),
-            Token::Str(s) | Token::Ident(s) => s.clone(),
-            Token::Cmp(op) => CMPS
-                .iter()
-                .find(|(_, cmp)| cmp == op)
-                .map_or_else(String::new, |(symbol, _)| symbol.to_string()),
-            Token::Op(c) => c.to_string(),
+/// Parses an expression such as `mod(sunAzimuth + 180, 360)`.
+impl FromStr for Expr {
+    type Err = ExprError;
+
+    fn from_str(src: &str) -> ExprResult<Expr> {
+        let mut p = Parser {
+            tokens: tokenize(src)?,
+            pos: 0,
         };
-        return Err(ExprError::TrailingToken { token: text });
-    }
-    Ok(expr)
-}
-
-/// Resolves a field name to its JSON value for one row; `None` is absence.
-pub type Resolver<'a> = dyn Fn(&str) -> Option<serde_json::Value> + 'a;
-
-/// Evaluate against one row. `None` when a referenced field is missing or not a
-/// number, or the result is not finite: that row is skipped.
-pub fn eval(expr: &Expr, field: &Resolver) -> Option<f64> {
-    let v = eval_node(expr, field)?;
-    v.is_finite().then_some(v)
-}
-
-/// A comparison operand keeps its JSON type, so `panoId == "abc"` compares strings and
-/// `zoom > 1` compares numbers, both under [`compare_filter`]'s rules.
-fn operand(expr: &Expr, field: &Resolver) -> Option<serde_json::Value> {
-    match expr {
-        Expr::Str(text) => Some(serde_json::Value::from(text.clone())),
-        Expr::Bool(b) => Some(serde_json::Value::Bool(*b)),
-        Expr::Field(name) => field(name),
-        other => eval_node(other, field).map(serde_json::Value::from),
-    }
-}
-
-fn eval_node(expr: &Expr, field: &Resolver) -> Option<f64> {
-    Some(match expr {
-        Expr::Num(v) => *v,
-        Expr::Bool(b) => f64::from(u8::from(*b)),
-        // Bare strings are comparison operands; there is nothing numeric to yield.
-        Expr::Str(_) => return None,
-        Expr::Field(name) => match field(name)? {
-            serde_json::Value::Bool(b) => f64::from(u8::from(b)),
-            serde_json::Value::Array(items) => items.len() as f64,
-            v => as_f64(&v)?,
-        },
-        Expr::Has(name) => f64::from(u8::from(field(name).is_some())),
-        Expr::Neg(arg) => -eval_node(arg, field)?,
-        Expr::Bin(op, l, r) => {
-            let l = eval_node(l, field)?;
-            let r = eval_node(r, field)?;
-            match op {
-                Op::Add => l + r,
-                Op::Sub => l - r,
-                Op::Mul => l * r,
-                Op::Div => l / r,
-                Op::Rem => l % r,
-            }
-        }
-        // An operand the row cannot supply makes the comparison false rather than
-        // skipping the row: a score term for something absent is 0, not undefined.
-        Expr::Cmp(op, l, r) => {
-            let held = operand(l, field).zip(operand(r, field));
-            let truth = held.is_some_and(|(l, r)| compare_filter(&l, &op.predicate(r)));
-            f64::from(u8::from(truth))
-        }
-        Expr::If(cond, then, otherwise) => {
-            let branch = if eval_node(cond, field)? != 0.0 {
-                then
-            } else {
-                otherwise
+        let expr = p.joined(1)?;
+        if let Some(tok) = p.peek() {
+            let token = match tok {
+                Token::Num(v) => v.to_string(),
+                Token::Str(s) | Token::Ident(s) | Token::Symbol(s) => s.clone(),
+                Token::Op(op) => op.spelled().0.to_string(),
+                Token::Punct(c) => c.to_string(),
             };
-            eval_node(branch, field)?
+            return Err(ExprError::TrailingToken { token });
         }
-        Expr::Call(func, args) => {
-            let mut vals = Vec::with_capacity(args.len());
-            for a in args {
-                vals.push(eval_node(a, field)?);
-            }
-            func.apply(&vals)
-        }
-    })
+        Ok(expr)
+    }
 }
 
-/// The parse error for `src`, or `null` when it parses.
+/// Stored text as an expression: the one it spells, or the field it names when it spells
+/// none, as a ranking saved by its field's raw key does.
+impl From<&str> for Expr {
+    fn from(text: &str) -> Expr {
+        text.parse()
+            .unwrap_or_else(|_| Expr::field(text, Clock::Utc))
+    }
+}
+
+impl serde::Serialize for Expr {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+/// Reads through [`From<&str>`], so no stored expression fails to load.
+impl<'de> Deserialize<'de> for Expr {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        <Cow<'de, str>>::deserialize(d).map(|text| Expr::from(&*text))
+    }
+}
+
+/// The syntax error in `src`, or `null` when it parses.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 #[specta::specta]
-pub fn field_expr_error(src: String) -> Option<ExprError> {
-    parse(&src).err()
+pub fn expr_error(src: String) -> Option<ExprError> {
+    src.parse::<Expr>().err()
 }
 
 #[cfg(test)]

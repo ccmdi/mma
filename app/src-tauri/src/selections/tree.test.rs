@@ -286,3 +286,45 @@ fn a_rewrite_keeps_a_leafs_colour_and_a_groups_colour_only_while_its_key_holds()
         "a group whose members changed is new"
     );
 }
+
+#[test]
+fn renaming_a_field_rewrites_every_expression_that_reads_it() {
+    let reading = |text: &str| {
+        [
+            Selection::of(Selector::Where {
+                expr: text.parse().unwrap(),
+            }),
+            Selection::of(Selector::Ranked {
+                selection: None,
+                expr: text.parse().unwrap(),
+                k: Some(3),
+                ascending: false,
+            }),
+        ]
+    };
+    for (before, after) in reading("tagCount + altitude > 2 || local(altitude) < 1")
+        .iter()
+        .zip(reading(
+            "tagCount + `height m` > 2 || local(`height m`) < 1",
+        ))
+    {
+        let renamed = rewrite(before, "altitude", Some("height m")).unwrap();
+        assert_eq!((renamed.key, renamed.selector), (after.key, after.selector));
+        assert_eq!(rewrite(before, "altitude", None), None);
+        assert_eq!(rewrite(before, "heading", None).as_ref(), Some(before));
+    }
+}
+
+#[test]
+fn a_rewritten_expression_keeps_its_colour_under_its_new_key() {
+    let before = Selection::of(Selector::Where {
+        expr: "`my field` > 2 || a > 2".parse().unwrap(),
+    });
+    let Selector::Where { expr } = &before.selector else {
+        panic!("a where");
+    };
+    assert_eq!(expr.to_string(), "`my field` > 2 || a > 2");
+    let renamed = rewrite(&before, "my field", Some("a")).unwrap();
+    assert_eq!(renamed.key, "where:a > 2 || a > 2");
+    assert_eq!(renamed.color, before.color);
+}

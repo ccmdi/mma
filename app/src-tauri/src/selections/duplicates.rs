@@ -2,7 +2,7 @@
 //! connected components.
 
 use super::*;
-use crate::selections::field_expr::{self, Expr};
+use crate::selections::field_expr::Expr;
 use crate::selections::neighborhood::{for_pairs_within, Lookup};
 use crate::types::{AppResult, Location};
 use mma_algebra::Id;
@@ -141,14 +141,14 @@ pub const DEFAULT_DUPLICATE_SCORE: &str = "tagCount + has(panoId) + loadAsPanoId
 /// better one", not two.
 pub fn parse_duplicate_score(src: Option<&str>) -> AppResult<Expr> {
     let src = src.map(str::trim).filter(|s| !s.is_empty());
-    Ok(field_expr::parse(src.unwrap_or(DEFAULT_DUPLICATE_SCORE))?)
+    Ok(src.unwrap_or(DEFAULT_DUPLICATE_SCORE).parse::<Expr>()?)
 }
 
 /// Which of two duplicates is the better one to keep, greatest first. `created_at` and
 /// `id` are reversed so the older and the lower win ties. A location the expression
 /// cannot score ranks below every one it can.
 pub fn better(a: &Location, b: &Location, score: &Expr) -> Ordering {
-    // eval never yields NaN, so partial_cmp is total.
+    // A score is finite, so partial_cmp is total.
     duplicate_score(a, score)
         .partial_cmp(&duplicate_score(b, score))
         .unwrap_or(Ordering::Equal)
@@ -158,8 +158,7 @@ pub fn better(a: &Location, b: &Location, score: &Expr) -> Ordering {
 
 /// How `location` scores as a duplicate, or `None` where the expression cannot rate it.
 pub fn duplicate_score(location: &Location, score: &Expr) -> Option<f64> {
-    let row = RowRef::from_loc(location);
-    field_expr::eval(score, &|name| row.resolve_field(name))
+    score.number(&RowRef::from_loc(location))
 }
 
 /// Prune duplicates. `locs` is the resolved selection. Returns ids to remove.

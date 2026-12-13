@@ -500,7 +500,11 @@ impl Targeted<'_> {
                     ids: match selector {
                         Selector::Ranked {
                             expr, ascending, ..
-                        } => scope.ranked(expr, None, *ascending),
+                        } => scope.rank_by(
+                            |row| expr.number(row),
+                            None,
+                            selections::Order::ascending(*ascending),
+                        ),
                         _ => scope.rows().map(|row| row.id()).collect(),
                     },
                 },

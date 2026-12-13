@@ -478,7 +478,7 @@ function SetFieldSetup({ fieldKeys, picker, onReady }: SetupProps) {
 			return;
 		}
 		let live = true;
-		void cmd.fieldExprError(raw).then((err) => {
+		void cmd.exprError(raw).then((err) => {
 			if (live) setExprError(err && exprErrorText(err));
 		});
 		return () => {

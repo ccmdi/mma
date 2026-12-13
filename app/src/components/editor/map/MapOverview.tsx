@@ -7,6 +7,7 @@ import { Query } from "@/store/query";
 import { Edit } from "@/store/edit";
 import { NSelect } from "@/components/primitives/NSelect";
 import { addSelection, selection, has } from "@/store/selections";
+import { fieldExpr } from "@/store/expr";
 import { toast } from "@/lib/util/toast";
 import { sortTagsByMode } from "@/lib/data/tags";
 import { SuggestInput } from "@/components/primitives/SuggestInput";
@@ -219,7 +220,7 @@ function RankedPanel({
 					addSelection({
 						type: "Ranked",
 						selection: selection(has(field)),
-						expr: field,
+						expr: fieldExpr(field),
 						k: count,
 						ascending,
 					}),

@@ -315,8 +315,8 @@ export function exprErrorText(err: ExprError): string {
 			return t("Unexpected end of expression");
 		case "missingLeftOperand":
 			return t("Expected a value before the comparison");
-		case "hasTakesFieldName":
-			return t("has() takes a field name");
+		case "takesFieldName":
+			return t("{name}() takes a field name", { name: err.name });
 		case "unknownFunction":
 			return t('Unknown function "{name}"', { name: err.name });
 		case "wrongArgCount":

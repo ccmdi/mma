@@ -8,6 +8,9 @@
 pub(crate) mod field_expr;
 pub(crate) mod saved;
 
+#[cfg(test)]
+use crate::test_util::{compare_filter, Matches as _, RankedByText as _};
+
 use crate::store::arrow::{Column, Columns};
 use crate::store::engine::{pick_even, pick_spaced, SpacedPickResult, ValueRecord, SPATIAL_CELL_M};
 use crate::store::maps::IndexShape;
@@ -27,6 +30,7 @@ mod projection;
 pub(crate) mod tree;
 use crate::store::id_set::IdSet;
 pub use duplicates::*;
+use field_expr::Expr;
 pub use filter::*;
 pub(crate) use geometry::*;
 use mma_geo::SpatialIndex;
@@ -55,6 +59,17 @@ pub enum Order {
     Ascending,
     /// Highest score first.
     Descending,
+}
+
+impl Order {
+    /// The order a ranking's `ascending` flag asks for.
+    pub fn ascending(ascending: bool) -> Order {
+        if ascending {
+            Order::Ascending
+        } else {
+            Order::Descending
+        }
+    }
 }
 
 /// Selection predicates and composites, serialized with a `type` discriminator.
@@ -101,9 +116,15 @@ pub enum Selector<S = Selection> {
         #[children]
         selections: Vec<S>,
     },
+    /// One test of one field against literals.
     Filter {
         field: String,
         test: FilterOp,
+    },
+    /// The locations an expression holds for.
+    Where {
+        #[specta(type = String)]
+        expr: Expr,
     },
     /// Rank by a field expression, optionally keeping only the first `k`.
     /// Unscorable locations rank last; without `k`, all child locations are kept.
@@ -112,7 +133,8 @@ pub enum Selector<S = Selection> {
         /// What to rank; `null` ranks the whole map.
         #[children]
         selection: Option<Box<S>>,
-        expr: String,
+        #[specta(type = String)]
+        expr: Expr,
         k: Option<u32>,
         ascending: bool,
     },
@@ -285,6 +307,13 @@ impl Selection {
     /// A new selection over `selector`, in its default colour. The key is derived from the
     /// selector so equal queries share it.
     pub fn of(selector: Selector) -> Self {
+        let selector = match selector {
+            Selector::Where { expr } => match FilterOp::spelling(&expr) {
+                Some((field, test)) => Selector::Filter { field, test },
+                None => Selector::Where { expr },
+            },
+            selector => selector,
+        };
         let key = tree::key(&selector);
         Selection {
             color: tree::default_color(&selector, &key),
@@ -432,13 +461,19 @@ impl Selector {
     }
 
     pub(crate) fn indexes(&self) -> Vec<Index> {
+        let of = |field: String, test: &FilterOp| {
+            let need = match test {
+                FilterOp::Has | FilterOp::Nothas => Need::Presence,
+                _ => Need::Values,
+            };
+            Index::Field(field, need)
+        };
         let mut indexes = Vec::new();
         self.walk(&mut |selector| match selector {
-            Self::Filter {
-                field,
-                test: FilterOp::Has | FilterOp::Nothas,
-            } => indexes.push(Index::Field(field.clone(), Need::Presence)),
-            Self::Filter { field, .. } => indexes.push(Index::Field(field.clone(), Need::Values)),
+            Self::Filter { field, test } => indexes.push(of(field.clone(), test)),
+            Self::Where { expr } => {
+                indexes.extend(FilterOp::spelling(expr).map(|(field, test)| of(field, &test)));
+            }
             Self::Nearby { .. } | Self::Nearest { .. } => indexes.push(Index::Spatial),
             _ => {}
         });
@@ -453,7 +488,8 @@ impl Selector {
             | Self::Validation { .. }
             | Self::Reviewed { .. }
             | Self::Polygon { .. }
-            | Self::Filter { .. } => true,
+            | Self::Filter { .. }
+            | Self::Where { .. } => true,
             Self::Intersection { .. }
             | Self::Union { .. }
             | Self::Invert { .. }
@@ -672,56 +708,83 @@ impl<'a, 'v> RowRef<'a, 'v> {
             RowInner::Loc(l) => (*l).clone(),
         }
     }
-    pub fn matches(&self, selector: &Selector) -> bool {
-        match selector {
-            Selector::Everything => true,
+}
+
+/// A selector compiled to a test of one row. A selector that depends on other rows holds
+/// for none.
+pub(crate) enum RowTest<'s> {
+    Everything,
+    Listed(&'s [Id<Location>]),
+    Uncommitted,
+    Polygon(&'s PolygonGeometry),
+    Holds(Expr),
+    All(Vec<RowTest<'s>>),
+    Any(Vec<RowTest<'s>>),
+    Not(Box<RowTest<'s>>),
+    Within(DistanceTo, f64),
+}
+
+impl RowTest<'_> {
+    pub fn holds(&self, row: &RowRef) -> bool {
+        match self {
+            RowTest::Everything => true,
+            RowTest::Listed(ids) => ids.contains(&row.id()),
+            RowTest::Uncommitted => matches!(row.inner, RowInner::Loc(_)),
+            RowTest::Polygon(polygon) => point_in_geometry(row.lng(), row.lat(), polygon),
+            RowTest::Holds(expr) => expr.holds(row),
+            RowTest::All(tests) => tests.iter().all(|test| test.holds(row)),
+            RowTest::Any(tests) => tests.iter().any(|test| test.holds(row)),
+            RowTest::Not(test) => !test.holds(row),
+            RowTest::Within(to, radius_m) => to.score(row) <= *radius_m,
+        }
+    }
+}
+
+impl Selector {
+    pub(crate) fn row_test(&self) -> RowTest<'_> {
+        fn of(child: &Selection) -> RowTest<'_> {
+            child.selector.row_test()
+        }
+        fn pool(child: &Option<Box<Selection>>) -> RowTest<'_> {
+            child.as_deref().map_or(RowTest::Everything, of)
+        }
+        match self {
+            Selector::Everything => RowTest::Everything,
             Selector::Locations { locations, .. }
             | Selector::Manual { locations }
             | Selector::Validation { locations, .. }
-            | Selector::Reviewed { locations, .. } => locations.contains(&self.id()),
-            Selector::Uncommitted => matches!(self.inner, RowInner::Loc(_)),
-            Selector::Polygon { polygon } => point_in_geometry(self.lng(), self.lat(), polygon),
-            Selector::Filter { field, test } => {
-                if test.tz_local() {
-                    return compare_filter_local_tz(self, field, test);
-                }
-                match self.resolve_field(field) {
-                    Some(ref v) => compare_filter(v, test),
-                    None => matches!(test, FilterOp::Nothas),
-                }
+            | Selector::Reviewed { locations, .. } => RowTest::Listed(locations),
+            Selector::Uncommitted => RowTest::Uncommitted,
+            Selector::Polygon { polygon } => RowTest::Polygon(polygon),
+            Selector::Filter { field, test } => RowTest::Holds(test.expr(field)),
+            Selector::Where { expr } => RowTest::Holds(expr.clone()),
+            Selector::Intersection { selections } if !selections.is_empty() => {
+                RowTest::All(selections.iter().map(of).collect())
             }
-            Selector::Intersection { selections } => {
-                !selections.is_empty()
-                    && selections.iter().all(|child| self.matches(&child.selector))
-            }
-            Selector::Union { selections } => {
-                selections.iter().any(|child| self.matches(&child.selector))
-            }
-            Selector::Invert { selections } => selections
-                .first()
-                .is_none_or(|child| !self.matches(&child.selector)),
+            Selector::Union { selections } => RowTest::Any(selections.iter().map(of).collect()),
+            Selector::Invert { selections } => match selections.first() {
+                Some(child) => RowTest::Not(Box::new(of(child))),
+                None => RowTest::Everything,
+            },
             Selector::Ranked {
                 selection, k: None, ..
-            } => selection
-                .as_ref()
-                .is_none_or(|child| self.matches(&child.selector)),
+            } => pool(selection),
             Selector::Nearby {
                 selection,
                 lat,
                 lng,
                 radius_m,
-            } => {
-                selection
-                    .as_ref()
-                    .is_none_or(|child| self.matches(&child.selector))
-                    && (DistanceTo {
+            } => RowTest::All(vec![
+                pool(selection),
+                RowTest::Within(
+                    DistanceTo {
                         lat: *lat,
                         lng: *lng,
-                    })
-                    .score(self)
-                        <= *radius_m
-            }
-            _ => false,
+                    },
+                    *radius_m,
+                ),
+            ]),
+            _ => RowTest::Any(Vec::new()),
         }
     }
 }
@@ -1050,6 +1113,10 @@ impl<'v, 'a> Scope<'v, 'a> {
     /// page, not the map. Duplicates and top-k depend on rows outside the scope, so they
     /// resolve over the whole map and are clipped to it.
     fn resolve(&self, selector: &Selector) -> IdSet<Location> {
+        let tested = || {
+            let test = selector.row_test();
+            self.keep(|row| test.holds(row))
+        };
         match selector {
             Selector::Everything => self.ids(),
             Selector::Selected => match self.view.selected {
@@ -1083,9 +1150,11 @@ impl<'v, 'a> Scope<'v, 'a> {
                 let ids: IdSet<Location> = locations.iter().copied().collect();
                 self.within(&ids).ids()
             }
-            Selector::Filter { field, test } => self
-                .indexed(field, test)
-                .unwrap_or_else(|| self.keep(|r| r.matches(selector))),
+            Selector::Filter { field, test } => self.indexed(field, test).unwrap_or_else(tested),
+            Selector::Where { expr } => FilterOp::spelling(expr)
+                .and_then(|(field, test)| self.indexed(&field, &test))
+                .unwrap_or_else(tested),
+            Selector::Uncommitted => tested(),
             Selector::Polygon { polygon } => match geometry_bbox(polygon) {
                 None => IdSet::new(),
                 Some(bb) => {
@@ -1108,9 +1177,13 @@ impl<'v, 'a> Scope<'v, 'a> {
                     return self.clip(pool.ids());
                 };
                 self.clip(
-                    pool.ranked(expr, Some(*k as usize), *ascending)
-                        .into_iter()
-                        .collect(),
+                    pool.rank_by(
+                        |row| expr.number(row),
+                        Some(*k as usize),
+                        Order::ascending(*ascending),
+                    )
+                    .into_iter()
+                    .collect(),
                 )
             }
             Selector::Sample { selection, n } => self.clip(
@@ -1150,7 +1223,6 @@ impl<'v, 'a> Scope<'v, 'a> {
                 .into_iter()
                 .collect(),
             ),
-            _ => self.keep(|r| r.matches(selector)),
         }
     }
 
@@ -1231,22 +1303,6 @@ impl<'v, 'a> Scope<'v, 'a> {
         }
         scored.sort_by(better);
         scored.into_iter().map(|(id, _, _)| id).collect()
-    }
-
-    pub fn ranked(&self, expr: &str, take: Option<usize>, ascending: bool) -> Vec<Id<Location>> {
-        let expr = field_expr::parse(expr).ok();
-        self.rank_by(
-            |row| {
-                expr.as_ref()
-                    .and_then(|expr| field_expr::eval(expr, &|name| row.resolve_field(name)))
-            },
-            take,
-            if ascending {
-                Order::Ascending
-            } else {
-                Order::Descending
-            },
-        )
     }
 
     /// `n` distinct ids in scope drawn uniformly at random. Partial Fisher-Yates, so drawing

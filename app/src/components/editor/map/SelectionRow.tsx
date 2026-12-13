@@ -247,7 +247,10 @@ export const SelectionRow = memo(function SelectionRow({
 						if (host && map) void fitSelectionBounds(host, currentSelection);
 					}}
 				>
-					<Swatch color={colorBlockCss} /> {selectionDisplayName(currentSelection)}
+					<Swatch color={colorBlockCss} />{" "}
+					<span className={currentSelection.selector.type === "Where" ? "mono" : undefined}>
+						{selectionDisplayName(currentSelection)}
+					</span>
 				</span>
 				{isDropTarget && zone === "on" && (
 					<span className="selection-row__drop-hint">{drag?.altKey ? t("OR") : t("AND")}</span>

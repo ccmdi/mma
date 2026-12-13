@@ -133,7 +133,7 @@ describe("exprErrorText", () => {
 		[{ kind: "chainedComparison" }, "Comparisons do not chain; use parentheses"],
 		[{ kind: "unexpectedEnd" }, "Unexpected end of expression"],
 		[{ kind: "missingLeftOperand" }, "Expected a value before the comparison"],
-		[{ kind: "hasTakesFieldName" }, "has() takes a field name"],
+		[{ kind: "takesFieldName", name: "local" }, "local() takes a field name"],
 		[{ kind: "unknownFunction", name: "foo" }, 'Unknown function "foo"'],
 		[{ kind: "unexpectedToken", token: ")" }, 'Unexpected ")"'],
 		[{ kind: "trailingToken", token: "2" }, 'Unexpected "2" after expression'],

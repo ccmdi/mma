@@ -131,6 +131,11 @@ describe("selectionDisplayName", () => {
 		expect(selectionDisplayName(sel)).toBe("Everything");
 	});
 
+	it("labels a Where by its expression", () => {
+		const sel = selectionFixture({ type: "Where", expr: "heading == 0 || has(panoId)" });
+		expect(selectionDisplayName(sel)).toBe("heading == 0 || has(panoId)");
+	});
+
 	it("returns tag name for Tag selection", () => {
 		h.tags = { 42: { id: 42, name: "My Tag", color: "#f00", visible: true } };
 		const sel = selectionFixture(tagSelector(42));

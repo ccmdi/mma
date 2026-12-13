@@ -259,6 +259,9 @@ export const SELECTIONS: { [K in Selector["type"]]: SelectionDescriptor<K> } = {
 			return clause(fmtVal(test.value));
 		},
 	},
+	Where: {
+		label: (s) => s.expr,
+	},
 	Ranked: {
 		label: (s) => {
 			const fieldDef = getFieldDef(s.expr);

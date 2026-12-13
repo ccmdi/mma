@@ -1727,7 +1727,6 @@
 	"ft": "ft",
 	"has": "ma",
 	"has {field}": "ma {field}",
-	"has() takes a field name": "has() wymaga nazwy pola",
 	"here": "tutaj",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "w {fromMonth}–{toMonth}, {fromYear}–{toYear}",
 	"info": "informacja",
@@ -1948,5 +1947,6 @@
 	"{rate} requests/s": "{rate} żądań/s",
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "Zaznaczono {selected} z {total} ({locations} lokalizacji)",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} to rzutowana wartość, {field} to etykieta pola. Znak / tworzy folder."
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} to rzutowana wartość, {field} to etykieta pola. Znak / tworzy folder.",
+	"{name}() takes a field name": "{name}() wymaga nazwy pola"
 }

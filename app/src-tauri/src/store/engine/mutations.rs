@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::runs;
-use crate::selections::field_expr;
 use crate::selections::field_expr::Expr;
 use crate::selections::{self, tree};
 use crate::selections::{FieldRegistry, FieldWriter, Selector};
@@ -468,13 +467,10 @@ impl LocationOp {
                 }
                 Prepared::Set { to, value }
             }
-            Self::Expr { key, expr } => {
-                let expr = field_expr::parse(expr)?;
-                Prepared::Expr {
-                    to: fields.assign(key)?,
-                    expr,
-                }
-            }
+            Self::Expr { key, expr } => Prepared::Expr {
+                expr: expr.parse()?,
+                to: fields.assign(key)?,
+            },
             Self::ListSet { key, add, remove } => Prepared::ListSet {
                 to: fields.assign(key)?,
                 add,
@@ -734,8 +730,7 @@ impl LocationOp {
                         }
                     }
                     Prepared::Expr { to, expr } => {
-                        let field = |name: &str| row.resolve_field(name);
-                        let value = field_expr::eval(expr, &field).and_then(|v| match v {
+                        let value = expr.number(&row).and_then(|v| match v {
                             _ if !to.is_flag() => Some(number_value(v)),
                             0.0 => Some(serde_json::Value::Bool(false)),
                             1.0 => Some(serde_json::Value::Bool(true)),

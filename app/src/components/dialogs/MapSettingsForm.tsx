@@ -137,7 +137,7 @@ function LabelsSection({ draft, edit }: SectionProps) {
 	);
 }
 
-/** A `field_expr` input: validated as you type, blank meaning the map states no preference. */
+/** An expression input: validated as you type, blank meaning the map states no preference. */
 function ExprSection({
 	draft,
 	edit,
@@ -162,7 +162,7 @@ function ExprSection({
 			return;
 		}
 		let live = true;
-		void cmd.fieldExprError(value).then((err) => {
+		void cmd.exprError(value).then((err) => {
 			if (live) setError(err && exprErrorText(err));
 		});
 		return () => {

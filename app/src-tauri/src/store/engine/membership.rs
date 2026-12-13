@@ -451,8 +451,9 @@ impl SelectionState {
         // Split the borrow so membership and the union can be updated in one pass.
         let SelectionState { resolved, ids, .. } = self;
         for r in resolved.iter_mut() {
+            let test = r.sel.selector.row_test();
             for loc in &test_locs {
-                if selections::RowRef::from_loc(loc).matches(&r.sel.selector) {
+                if test.holds(&selections::RowRef::from_loc(loc)) {
                     r.set.insert(loc.id);
                     if !r.ghosted {
                         ids.insert(loc.id);
@@ -464,11 +465,10 @@ impl SelectionState {
         for root in &self.resolved {
             root.sel.fold(&mut |node, _| {
                 if visited.insert(node.key.clone()) {
+                    let test = node.selector.row_test();
                     let delta = changes
                         .count_by(|row| {
-                            selections::RowRef::from_loc(row)
-                                .matches(&node.selector)
-                                .then_some(())
+                            test.holds(&selections::RowRef::from_loc(row)).then_some(())
                         })
                         .remove(&())
                         .unwrap_or(0);

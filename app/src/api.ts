@@ -57,6 +57,7 @@ import { CommitDiff } from "@/store/commitDiff";
 import { downloadBlob } from "@/lib/util/download";
 import { Edit } from "@/store/edit";
 import { Editor } from "@/store/editor";
+import { fieldExpr, litExpr } from "@/store/expr";
 import { Field } from "@/store/field";
 import {
 	RANGE_ID,
@@ -496,6 +497,12 @@ type EditApi = {
 type EditorApi = {
 	/** Open locations and change the editor pane. */
 	Editor: typeof Editor;
+};
+type ExprApi = {
+	/** An expression reading the field `key`, whatever characters it holds. @unstable */
+	fieldExpr: typeof fieldExpr;
+	/** An expression for one literal value. @unstable */
+	litExpr: typeof litExpr;
 };
 type FieldApi = {
 	/** Rename or remove metadata fields across the map. */
@@ -1195,6 +1202,7 @@ export interface MMA
 		DownloadApi,
 		EditApi,
 		EditorApi,
+		ExprApi,
 		FieldApi,
 		FieldDefRegistryApi,
 		FieldDefsApi,
@@ -1295,6 +1303,8 @@ const mma: MMA = {
 	downloadBlob,
 	Edit,
 	Editor,
+	fieldExpr,
+	litExpr,
 	Field,
 	RANGE_ID,
 	declaredValues,

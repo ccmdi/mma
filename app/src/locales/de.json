@@ -1629,7 +1629,6 @@
 	"ft": "ft",
 	"has": "hat",
 	"has {field}": "hat {field}",
-	"has() takes a field name": "has() erwartet einen Feldnamen",
 	"here": "hier",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "im {fromMonth}–{toMonth}, {fromYear}–{toYear}",
 	"info": "Info",
@@ -1804,5 +1803,6 @@
 	"{rate} requests/s": "{rate} Anfragen/s",
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} von {total} ausgewählt ({locations} Standorte)",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} ist der projizierte Wert, {field} die Feldbezeichnung. Ein / erzeugt einen Ordner."
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} ist der projizierte Wert, {field} die Feldbezeichnung. Ein / erzeugt einen Ordner.",
+	"{name}() takes a field name": "{name}() erwartet einen Feldnamen"
 }

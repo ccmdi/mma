@@ -1,3 +1,4 @@
+use super::field_expr::FieldRef;
 use super::{FilterOp, ReviewMode, Selection, Selector, Thinning};
 use crate::store::engine::ListedSelection;
 use crate::types::{wire_str_enum, Location};
@@ -145,6 +146,7 @@ pub fn key(selector: &Selector) -> String {
                 if test.tz_local() { ":local" } else { "" }
             )
         }
+        Selector::Where { expr } => format!("where:{expr}"),
         Selector::Ranked {
             selection,
             expr,
@@ -729,7 +731,24 @@ pub fn rewrite(selection: &Selection, from: &str, to: Option<&str>) -> Option<Se
         let mut selector = selector.clone();
         match &mut selector {
             Selector::Filter { field, .. } if field == from => *field = to?.to_string(),
-            Selector::Ranked { expr, .. } if expr == from => *expr = to?.to_string(),
+            Selector::Where { expr } | Selector::Ranked { expr, .. } => {
+                let mut read = false;
+                let renamed = expr.with_fields(&mut |field| {
+                    read |= field.key == from;
+                    FieldRef {
+                        key: if field.key == from {
+                            to.unwrap_or_default().to_string()
+                        } else {
+                            field.key.clone()
+                        },
+                        clock: field.clock,
+                    }
+                });
+                if read {
+                    to?;
+                    *expr = renamed;
+                }
+            }
             _ => {}
         }
         Some(selector)

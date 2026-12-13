@@ -197,7 +197,7 @@ fn a_topk_row_reads_as_a_ranked_over_the_rows_that_hold_the_field() {
     else {
         panic!("not a ranked");
     };
-    assert_eq!(expr, "altitude");
+    assert_eq!(expr.to_string(), "altitude");
     assert_eq!(k, Some(10));
     assert!(ascending);
     // TopK never offered a row lacking the field; the child is what withholds it now.

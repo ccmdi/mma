@@ -1678,7 +1678,6 @@
 	"ft": "ft",
 	"has": "tiene",
 	"has {field}": "tiene {field}",
-	"has() takes a field name": "has() requiere un nombre de campo",
 	"here": "aquí",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "en {fromMonth}–{toMonth}, {fromYear}–{toYear}",
 	"info": "información",
@@ -1876,5 +1875,6 @@
 	"{rate} requests/s": "{rate} solicitudes/s",
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} de {total} seleccionados ({locations} ubicaciones)",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} es el valor proyectado, {field} la etiqueta del campo. Una / crea una carpeta."
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} es el valor proyectado, {field} la etiqueta del campo. Una / crea una carpeta.",
+	"{name}() takes a field name": "{name}() requiere un nombre de campo"
 }

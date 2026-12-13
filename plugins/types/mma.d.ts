@@ -726,8 +726,8 @@ declare const commands: {
      *  @unstable
      */
     polygonBounds: (polygon: PolygonGeometry) => Promise<[number, number, number, number] | null>;
-    /**  The parse error for `src`, or `null` when it parses. @unstable */
-    fieldExprError: (src: string) => Promise<ExprError | null>;
+    /**  The syntax error in `src`, or `null` when it parses. @unstable */
+    exprError: (src: string) => Promise<ExprError | null>;
     /**
      *  Count locations by country using offline point-in-polygon. Returns (ISO-A2, count) pairs.
      *  `level` selects border precision, falling back to "light" if unavailable.
@@ -1636,7 +1636,7 @@ type ExportProgress = {
     total: number;
     mapName: string;
 };
-/**  Why an expression failed to parse. @unstable */
+/**  A syntax or argument error in an expression. @unstable */
 type ExprError = {
     kind: "invalidNumber";
     position: number;
@@ -1656,7 +1656,8 @@ type ExprError = {
 } | {
     kind: "missingLeftOperand";
 } | {
-    kind: "hasTakesFieldName";
+    kind: "takesFieldName";
+    name: string;
 } | {
     kind: "unknownFunction";
     name: string;
@@ -2940,10 +2941,17 @@ type Selector$1<S = Selection> = {
 } | {
     type: "Invert";
     selections: S[];
-} | {
+} | 
+/**  One test of one field against literals. */
+{
     type: "Filter";
     field: string;
     test: FilterOp;
+} | 
+/**  The locations an expression holds for. */
+{
+    type: "Where";
+    expr: string;
 } | 
 /**
  *  Rank by a field expression, optionally keeping only the first `k`.
@@ -3945,6 +3953,11 @@ declare const Editor: {
     /** Close the plugin sidebar and return to the overview. */
     closePlugin: () => void;
 };
+
+/** An expression reading the field `key`, whatever characters it holds. @api @unstable */
+declare const fieldExpr: (key: string) => string;
+/** An expression for one literal value. @api @unstable */
+declare const litExpr: (value: string | number | boolean | null) => string;
 
 /** Rename or remove metadata fields across the map. @api */
 declare const Field$1: {
@@ -7477,6 +7490,12 @@ export type EditorApi = {
     /** Open locations and change the editor pane. */
     Editor: typeof Editor;
 };
+export type ExprApi = {
+    /** An expression reading the field `key`, whatever characters it holds. @unstable */
+    fieldExpr: typeof fieldExpr;
+    /** An expression for one literal value. @unstable */
+    litExpr: typeof litExpr;
+};
 export type FieldApi = {
     /** Rename or remove metadata fields across the map. */
     Field: typeof Field$1;
@@ -8163,7 +8182,7 @@ export type ValidationCategoriesApi = {
     validationCategory: typeof validationCategory;
 };
 /** The global `MMA` object (also `window.MMA`). */
-interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, Lib_CommandsApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, Store_CommandsApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
+interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, ExprApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, Lib_CommandsApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, Store_CommandsApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
 }
 
 declare global {

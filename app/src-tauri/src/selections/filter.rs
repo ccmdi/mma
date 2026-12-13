@@ -4,7 +4,6 @@ use super::*;
 use crate::store::engine::ValueRecord;
 use crate::store::maps::{ComparisonType, FieldDef, FieldType};
 use crate::types::{location_fields, AppError, AppResult, Location};
-use crate::util::{tz_offset_seconds, unix_to_hour_min, unix_to_month_day};
 use mma_algebra::{Edit, Field, Id, JsonWrite, Op, Patch, Patchable};
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -542,97 +541,12 @@ impl Serialize for FieldRegistry<'_> {
     }
 }
 
-/// Core comparison dispatch. An array field answers `contains`/`has` itself and is
-/// otherwise compared by length. Ordering is numeric when both sides are numbers, else
-/// lexicographic on their string forms.
-pub(super) fn compare_filter(field_val: &serde_json::Value, op: &FilterOp) -> bool {
-    if let Some(arr) = field_val.as_array() {
-        return match op {
-            FilterOp::Contains { value } => arr.iter().any(|el| val_eq(el, value)),
-            FilterOp::Notcontains { value } => !arr.iter().any(|el| val_eq(el, value)),
-            FilterOp::Has => true,
-            FilterOp::Nothas => false,
-            _ => compare_filter(&serde_json::Value::from(arr.len() as f64), op),
-        };
-    }
-    match op {
-        FilterOp::Eq { value } => val_eq(field_val, value),
-        FilterOp::Neq { value } => !val_eq(field_val, value),
-        FilterOp::Has => true,
-        FilterOp::Nothas => false,
-        FilterOp::Contains { .. } | FilterOp::Notcontains { .. } => false,
-        FilterOp::Gt { value, .. } => order(field_val, value) == Ordering::Greater,
-        FilterOp::Lt { value, .. } => order(field_val, value) == Ordering::Less,
-        FilterOp::Gte { value, .. } => order(field_val, value) != Ordering::Less,
-        FilterOp::Lte { value, .. } => order(field_val, value) != Ordering::Greater,
-        FilterOp::Between { lo, hi, .. } => {
-            order(field_val, lo) != Ordering::Less && order(field_val, hi) != Ordering::Greater
-        }
-        FilterOp::BetweenAnyyear { lo, hi, .. } => {
-            let fv_md = if let Some(ts) = as_f64(field_val) {
-                let (m, d) = unix_to_month_day(ts);
-                format!("{m:02}-{d:02}")
-            } else if let Some(s) = field_val.as_str() {
-                if s.len() >= 7 && s.as_bytes()[4] == b'-' {
-                    if s.len() >= 10 {
-                        s[5..10].to_string()
-                    } else {
-                        format!("{}-01", &s[5..7])
-                    }
-                } else {
-                    return false;
-                }
-            } else {
-                return false;
-            };
-            wraps(&fv_md, lo, hi)
-        }
-        FilterOp::BetweenAnytime { lo, hi, .. } => {
-            let Some(ts) = as_f64(field_val) else {
-                return false;
-            };
-            let (h, m) = unix_to_hour_min(ts);
-            wraps(&format!("{h:02}:{m:02}"), lo, hi)
-        }
-    }
-}
-
-fn order(a: &serde_json::Value, b: &serde_json::Value) -> Ordering {
+/// Numbers order numerically, anything else by its text.
+pub(super) fn order(a: &serde_json::Value, b: &serde_json::Value) -> Ordering {
     match (as_f64(a), as_f64(b)) {
         (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
         _ => a.as_str().unwrap_or("").cmp(b.as_str().unwrap_or("")),
     }
-}
-
-/// `lo..=hi` on a cyclic key (month-day, hour-minute): a range past the wrap point
-/// (`12-01..02-01`) is the union of its two arcs.
-fn wraps(v: &str, lo: &str, hi: &str) -> bool {
-    if lo <= hi {
-        v >= lo && v <= hi
-    } else {
-        v >= lo || v <= hi
-    }
-}
-
-/// A local-time filter buckets the location's absolute timestamp into its own timezone's
-/// wall-clock before comparing. The shifted value runs through the normal
-/// `compare_filter` dispatch, so a range compares against wall-clock instants encoded
-/// as UTC-epoch seconds (the picker's wall-clock mode) and the anyyear/anytime shapes
-/// bucket month-day / hour-min in the pano's local clock. The location's `timezone`
-/// (IANA) supplies the DST-correct offset; locations lacking a resolvable `timezone` or
-/// field value are excluded.
-pub(super) fn compare_filter_local_tz(r: &RowRef, field: &str, op: &FilterOp) -> bool {
-    let (fv, tz_name) = r.resolve_field_and_tz(field);
-    let Some(ts) = fv.as_ref().and_then(as_f64) else {
-        return false;
-    };
-    let Some(tz_name) = tz_name else {
-        return false;
-    };
-    let Some(offset) = tz_offset_seconds(&tz_name, ts) else {
-        return false;
-    };
-    compare_filter(&serde_json::Value::from(ts + offset as f64), op)
 }
 
 /// Equality comparison with type coercion: tries numeric, then string, then JSON equality.

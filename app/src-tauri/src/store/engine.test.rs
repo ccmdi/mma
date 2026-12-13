@@ -3,7 +3,7 @@ use super::frame::CellRows;
 use super::*;
 use crate::io::export;
 use crate::selections::field_expr::Expr;
-use crate::selections::{self, field_expr, Selection, Selector, Thinning};
+use crate::selections::{self, Selection, Selector, Thinning};
 use crate::store::engine::query::locations_file_path;
 use crate::store::maps::IndexShape;
 use crate::store::storage;
@@ -4377,9 +4377,10 @@ fn assert_existence_matches_scan(store: &mut Store, field: &str, holders: &[u32]
     for (name, sel) in [("has", Selector::has(field)), ("nothas", nothas(field))] {
         store.scope(&sel);
         assert!(store.field_indexes.contains_key(field), "{name}: indexed");
+        let test = sel.row_test();
         let scanned: Vec<u32> = store
             .all()
-            .keep(|r| r.matches(&sel))
+            .keep(|r| test.holds(r))
             .iter()
             .map(Id::get)
             .collect();
@@ -4405,6 +4406,27 @@ fn existence_answers_from_the_index_rows() {
 
     assert_eq!(resolved(&mut store, &Selector::has("k")), vec![1]);
     assert_eq!(resolved(&mut store, &nothas("k")), vec![2]);
+}
+
+#[test]
+fn a_where_that_spells_a_filter_answers_from_its_index() {
+    let mut store = setup_store_with(&[
+        loc_with_extra(1, r#"{"k":1}"#),
+        loc_with_extra(2, r#"{"k":2}"#),
+    ]);
+    store.bake_overlay();
+    let has_k = Selector::Where {
+        expr: "has(k)".parse().unwrap(),
+    };
+    store.scope(&has_k);
+    store
+        .field_indexes
+        .get_mut("k")
+        .unwrap()
+        .rows
+        .remove(Id::new(2));
+
+    assert_eq!(resolved(&mut store, &has_k), vec![1]);
 }
 
 #[test]
@@ -5165,7 +5187,7 @@ fn merge_group_extra_survivor_wins_and_unions_keys() {
 }
 
 fn score_expr(src: &str) -> Expr {
-    field_expr::parse(src).expect("test expression parses")
+    src.parse().expect("test expression parses")
 }
 
 /// What a map with no duplicate preference of its own ranks by.

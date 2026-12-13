@@ -44,6 +44,7 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 - [Color](#color)
 - [Commit diff](#commit-diff)
 - [Download](#download)
+- [Expr](#expr)
 - [Import](#import)
 - [Jobs](#jobs)
 - [Layer](#layer)
@@ -5166,6 +5167,28 @@ downloadBlob(blob: Blob, fileName: string): void
 
 Trigger a browser download from an in-memory Blob.
 
+## Expr
+
+### fieldExpr
+
+`unstable` · unreleased
+
+```ts
+fieldExpr(key: string): string
+```
+
+An expression reading the field `key`, whatever characters it holds.
+
+### litExpr
+
+`unstable` · unreleased
+
+```ts
+litExpr(value: string | number | boolean | null): string
+```
+
+An expression for one literal value.
+
 ## Import
 
 ### Import
@@ -5510,6 +5533,16 @@ cmd.downloadBorderFile(level: string): Promise<null>
 
 Download the border dataset for `level` from the repository.
 
+#### cmd.exprError
+
+`unstable` · unreleased
+
+```ts
+cmd.exprError(src: string): Promise<ExprError | null>
+```
+
+The syntax error in `src`, or `null` when it parses.
+
 #### cmd.feedbackLogTail
 
 `unstable` · since v0.9.0
@@ -5567,16 +5600,6 @@ cmd.feedbackUploadAttachment(path: string, name: string): Promise<AttachmentRef>
 ```
 
 Upload an image attachment for a bug report and return its URL.
-
-#### cmd.fieldExprError
-
-`unstable` · since v0.10.0
-
-```ts
-cmd.fieldExprError(src: string): Promise<ExprError | null>
-```
-
-The parse error for `src`, or `null` when it parses.
 
 #### cmd.fileSourceProbe
 
@@ -8441,6 +8464,7 @@ SELECTIONS: {
   Uncommitted: SelectionDescriptor<"Uncommitted">;
   Union: SelectionDescriptor<"Union">;
   Validation: SelectionDescriptor<"Validation">;
+  Where: SelectionDescriptor<"Where">;
 }
 ```
 

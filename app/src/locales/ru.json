@@ -1727,7 +1727,6 @@
 	"ft": "фут",
 	"has": "имеет",
 	"has {field}": "есть {field}",
-	"has() takes a field name": "has() требует имя поля",
 	"here": "здесь",
 	"in {fromMonth}–{toMonth}, {fromYear}–{toYear}": "в {fromMonth}–{toMonth}, {fromYear}–{toYear}",
 	"info": "информация",
@@ -1948,5 +1947,6 @@
 	"{rate} requests/s": "{rate} запросов/с",
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "Выбрано {selected} из {total} ({locations} локаций)",
-	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} - спроецированное значение, {field} - название поля. Символ / создаёт папку."
+	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} - спроецированное значение, {field} - название поля. Символ / создаёт папку.",
+	"{name}() takes a field name": "{name}() требует имя поля"
 }
