@@ -10,6 +10,9 @@ import {
 	type DialogProps,
 } from "@/components/primitives/Dialog";
 import { Hint } from "@/components/primitives/Hint";
+import { IconButton } from "@/components/primitives/IconButton";
+import { exprReady, ExprInput, useExprProblem } from "@/components/primitives/ExprInput";
+import { mdiFunctionVariant } from "@mdi/js";
 import { NSelect } from "@/components/primitives/NSelect";
 import { Button } from "@/components/primitives/Button";
 import { Checkbox } from "@/components/primitives/Checkbox";
@@ -33,7 +36,6 @@ import {
 	isWritableField,
 	declaredValues,
 } from "@/lib/data/fieldDefRegistry";
-import { cmd } from "@/lib/commands";
 import { useMapSetting } from "@/store/useMapSetting";
 import { CapturePick } from "@/bindings.consts";
 import {
@@ -46,7 +48,7 @@ import { Provider } from "@/lib/data/provider";
 import { enabledEnrichKeys, getEnrichFieldOptions } from "@/lib/data/fieldDefs";
 import { useAsync, useAsyncSticky } from "@/lib/hooks/useAsync";
 import { saveExportTempFile } from "@/lib/util/tauri";
-import { errText, exprErrorText, fmt } from "@/lib/util/format";
+import { errText, fmt } from "@/lib/util/format";
 import { Cancelled, Err, Ok, Running, type Settled } from "@/types/util";
 import { phaseRate, type PhaseRate } from "@/lib/util/util";
 import type { BatchOutcome, BulkOpts, ProcedurePart } from "@/lib/data/procedure";
@@ -471,22 +473,10 @@ function SetFieldSetup({ fieldKeys, picker, onReady }: SetupProps) {
 	const isNumber = def?.type === "number";
 	const isBool = def?.type === "boolean";
 	const enumValues = def?.type === "enum" ? declaredValues(def) : null;
-	const [exprError, setExprError] = useState<string | null>(null);
-	useEffect(() => {
-		if (!isNumber || raw.trim() === "") {
-			setExprError(null);
-			return;
-		}
-		let live = true;
-		void cmd.exprError(raw).then((err) => {
-			if (live) setExprError(err && exprErrorText(err));
-		});
-		return () => {
-			live = false;
-		};
-	}, [isNumber, raw]);
-	const invalid =
-		!effectiveKey || (isNumber && (raw.trim() === "" || exprError != null)) || (isBool && !raw);
+	const [computed, setComputed] = useState(false);
+	const useExpr = isNumber || computed;
+	const problem = useExprProblem(useExpr ? raw : "");
+	const invalid = !effectiveKey || (useExpr ? !exprReady(problem) : isBool && !raw);
 
 	return (
 		<div className="modal__stack">
@@ -528,7 +518,14 @@ function SetFieldSetup({ fieldKeys, picker, onReady }: SetupProps) {
 			)}
 			<label className="bulk-operation__option">
 				{t("Value")}
-				{isBool ? (
+				{useExpr ? (
+					<ExprInput
+						value={raw}
+						onChange={setRaw}
+						problem={problem}
+						placeholder={t("e.g. 45 or mod(sunAzimuth + 180, 360)")}
+					/>
+				) : isBool ? (
 					<NSelect value={raw} onChange={(e) => setRaw(e.target.value)}>
 						<option value="" />
 						<option value="true">{t("True")}</option>
@@ -544,21 +541,20 @@ function SetFieldSetup({ fieldKeys, picker, onReady }: SetupProps) {
 						))}
 					</NSelect>
 				) : (
-					<TextInput
-						type="text"
-						value={raw}
-						onChange={(e) => setRaw(e.target.value)}
-						placeholder={isNumber ? t("e.g. 45 or mod(sunAzimuth + 180, 360)") : undefined}
+					<TextInput type="text" value={raw} onChange={(e) => setRaw(e.target.value)} />
+				)}
+				{!isNumber && (
+					<IconButton
+						icon={mdiFunctionVariant}
+						label={t("Compute the value with an expression")}
+						active={computed}
+						onClick={() => {
+							setComputed(!computed);
+							setRaw("");
+						}}
 					/>
 				)}
 			</label>
-			{isNumber && (
-				<Hint>
-					{exprError
-						? t("Invalid expression: {error}", { error: exprError })
-						: t("Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).")}
-				</Hint>
-			)}
 			<DialogActions
 				cancel
 				primary={{
@@ -567,7 +563,6 @@ function SetFieldSetup({ fieldKeys, picker, onReady }: SetupProps) {
 					onClick: () => {
 						const ek = effectiveKey;
 						const rv = raw;
-						const useExpr = isNumber;
 						const setValue: string | boolean = isBool ? rv === "true" : rv;
 						onReady(async ({ selector }) => {
 							const op: Work = useExpr

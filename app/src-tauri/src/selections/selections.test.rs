@@ -15,6 +15,16 @@ use std::collections::HashSet;
 use std::iter;
 use std::slice;
 
+/// Whether a field holding `value` passes `test`.
+fn compare_filter(value: &serde_json::Value, test: &FilterOp) -> bool {
+    let row = Location {
+        extra: RawExtra::from_string(serde_json::json!({ "value": value }).to_string()),
+        ..Default::default()
+    };
+    let bound = test.expr("value").bind(&Names::builtins());
+    bound.holds(&RowRef::from_loc(&row))
+}
+
 // for_each must visit every alive location exactly once, overlay applied: dead rows
 // skipped, patched rows surfaced with the patch's coordinates, then the overlay adds.
 #[test]
@@ -1757,7 +1767,7 @@ fn duplicate_groups_empty_when_all_far() {
 // -----------------------------------------------------------------------
 
 fn default_score() -> field_expr::Expr {
-    parse_duplicate_score(None).expect("default expression parses")
+    parse_duplicate_score(None, &Names::builtins()).expect("default expression parses")
 }
 
 // <= 25m relevance mode: the best-scored location in a cluster survives.
@@ -2139,7 +2149,7 @@ fn loc_extra(id: u32, extra: serde_json::Value) -> Location {
 fn ranked(expr: &str, k: Option<u32>, ascending: bool) -> Selector {
     Selector::Ranked {
         selection: None,
-        expr: expr.into(),
+        expr: expr.parse().unwrap(),
         k,
         ascending,
     }
@@ -2155,7 +2165,7 @@ fn ranked_having(field: &str, k: Option<u32>, ascending: bool) -> Selector {
                 test: FilterOp::Has,
             },
         ))),
-        expr: field.into(),
+        expr: field.parse().unwrap(),
         k,
         ascending,
     }
@@ -2191,28 +2201,55 @@ fn ranked_orders_the_ids_it_returns() {
     let view = fx.view();
     // Membership is a set, so the order lives in the read, not in `resolve`.
     assert_eq!(
-        view.all().ranked("alt", None, false),
+        view.all()
+            .ranked(&"alt".parse().unwrap(), None, Order::Descending),
         loc_ids([4, 5, 2, 3, 1])
     );
     assert_eq!(
-        view.all().ranked("alt", None, true),
+        view.all()
+            .ranked(&"alt".parse().unwrap(), None, Order::Ascending),
         loc_ids([1, 3, 2, 5, 4])
     );
 }
 
 #[test]
-fn ranked_sinks_what_it_cannot_score_in_either_direction() {
+fn ranked_sinks_what_it_cannot_score_and_keeps_text_below_numbers_in_either_direction() {
     let locs = vec![
         loc_extra(1, serde_json::json!({"alt": 100})),
         loc_extra(2, serde_json::json!({})),
         loc_extra(3, serde_json::json!({"alt": "x"})),
         loc_extra(4, serde_json::json!({"alt": 50})),
+        loc_extra(5, serde_json::json!({"alt": "y"})),
     ];
     let fx = Fx::adds(locs);
     let view = fx.view();
-    // "no score" is absence, not a low score: it ranks last ascending too.
-    assert_eq!(view.all().ranked("alt", None, false), loc_ids([1, 4, 2, 3]));
-    assert_eq!(view.all().ranked("alt", None, true), loc_ids([4, 1, 2, 3]));
+    let alt = "alt".parse().unwrap();
+    assert_eq!(
+        view.all().ranked(&alt, None, Order::Descending),
+        loc_ids([1, 4, 5, 3, 2])
+    );
+    assert_eq!(
+        view.all().ranked(&alt, None, Order::Ascending),
+        loc_ids([4, 1, 3, 5, 2])
+    );
+}
+
+#[test]
+fn ranked_orders_a_text_field_by_its_text() {
+    let locs = vec![
+        loc_extra(1, serde_json::json!({"imageDate": "2020-03"})),
+        loc_extra(2, serde_json::json!({"imageDate": "2023-11"})),
+        loc_extra(3, serde_json::json!({"imageDate": "2019-07"})),
+    ];
+    let fx = Fx::adds(locs);
+    let newest = ranked_having("imageDate", Some(2), false);
+    assert_eq!(ids_of(&fx.view(), &newest), vec![1, 2]);
+    assert_eq!(
+        fx.view()
+            .all()
+            .ranked(&"imageDate".parse().unwrap(), None, Order::Descending),
+        loc_ids([2, 1, 3])
+    );
 }
 
 #[test]
@@ -2283,7 +2320,10 @@ fn ranked_within_honours_the_set() {
     let fx = alt_fx();
     let set: IdSet<Location> = [1u32, 3].into_iter().map(Id::new).collect();
     assert_eq!(
-        fx.view().all().within(&set).ranked("alt", None, false),
+        fx.view()
+            .all()
+            .within(&set)
+            .ranked(&"alt".parse().unwrap(), None, Order::Descending),
         loc_ids([3, 1])
     );
 }
@@ -2297,20 +2337,27 @@ fn ranked_takes_a_whole_expression_not_just_a_field() {
     ];
     let fx = Fx::adds(locs);
     assert_eq!(
-        fx.view().all().ranked("a + b", None, false),
+        fx.view()
+            .all()
+            .ranked(&"a + b".parse().unwrap(), None, Order::Descending),
         loc_ids([1, 2, 3])
     );
 }
 
 #[test]
-fn ranked_with_an_unparseable_expression_scores_nothing_and_keeps_view_order() {
-    let fx = alt_fx();
-    let view = fx.view();
-    assert_eq!(
-        view.all().ranked("alt +", None, false),
-        loc_ids([1, 2, 3, 4, 5])
-    );
-    assert_eq!(ids_of(&view, &ranked("alt +", Some(2), false)), vec![1, 2]);
+fn a_stored_ranking_whose_text_is_no_expression_ranks_by_the_field_it_names() {
+    let locs = vec![
+        loc_extra(1, serde_json::json!({"my field": 1})),
+        loc_extra(2, serde_json::json!({"my field": 3})),
+        loc_extra(3, serde_json::json!({"my field": 2})),
+    ];
+    let fx = Fx::adds(locs);
+    let stored = serde_json::json!({
+        "type": "Ranked", "selection": null, "expr": "my field", "k": 2, "ascending": false,
+    });
+    assert!(serde_json::from_value::<Selector>(stored.clone()).is_err());
+    let read: Selector = serde_json::from_value(saved::modernize(stored)).unwrap();
+    assert_eq!(ids_of(&fx.view(), &read), vec![2, 3]);
 }
 
 #[test]
@@ -2323,7 +2370,7 @@ fn partition_numeric_count_matches_js() {
     let fx = Fx::adds(adds);
     let view = fx.view();
     let groups = view.all().partition(
-        "alt",
+        &"alt".parse().unwrap(),
         &KeySpec::NumericBin {
             binning: NumericBinning::Count { n: 2 },
         },
@@ -2352,7 +2399,7 @@ fn partition_numeric_width_anchors_at_multiples() {
     let fx = Fx::adds(adds);
     let view = fx.view();
     let groups = view.all().partition(
-        "n",
+        &"n".parse().unwrap(),
         &KeySpec::NumericBin {
             binning: NumericBinning::Width { w: 500.0 },
         },
@@ -2377,7 +2424,7 @@ fn partition_numeric_drops_empties_once_the_table_would_be_unusable() {
     let fx = Fx::adds(adds);
     let view = fx.view();
     let groups = view.all().partition(
-        "n",
+        &"n".parse().unwrap(),
         &KeySpec::NumericBin {
             binning: NumericBinning::Width { w: 1.0 },
         },
@@ -2394,7 +2441,7 @@ fn partition_value_never_invents_a_group() {
     ];
     let fx = Fx::adds(adds);
     let view = fx.view();
-    let groups = view.all().partition("c", &KeySpec::Value);
+    let groups = view.all().partition(&"c".parse().unwrap(), &KeySpec::Value);
     assert_eq!(groups.len(), 2);
     assert!(groups.iter().all(|g| !g.ids.is_empty()));
 }
@@ -2408,7 +2455,7 @@ fn partition_value_groups_by_distinct() {
     ];
     let fx = Fx::adds(adds);
     let view = fx.view();
-    let groups = view.all().partition("c", &KeySpec::Value);
+    let groups = view.all().partition(&"c".parse().unwrap(), &KeySpec::Value);
     assert_eq!(groups.len(), 2);
     assert!(groups.iter().all(|g| g.bin.is_none()));
     assert_eq!(
@@ -2433,7 +2480,7 @@ fn partition_date_tz_local_follows_the_zone_offset() {
     let view = fx.view();
     let part = |p: DatePart| {
         view.all().partition(
-            "t",
+            &"t".parse().unwrap(),
             &KeySpec::DatePart {
                 part: p,
                 tz_local: true,
@@ -2458,7 +2505,7 @@ fn partition_date_non_local_reads_utc() {
     let fx = Fx::adds(adds);
     let view = fx.view();
     let day = view.all().partition(
-        "t",
+        &"t".parse().unwrap(),
         &KeySpec::DatePart {
             part: DatePart::Day,
             tz_local: false,
@@ -2466,7 +2513,7 @@ fn partition_date_non_local_reads_utc() {
     );
     assert_eq!(day[0].key, "2021-03-14");
     let hour = view.all().partition(
-        "t",
+        &"t".parse().unwrap(),
         &KeySpec::DatePart {
             part: DatePart::HourOfDay,
             tz_local: false,
@@ -2484,7 +2531,7 @@ fn partition_month_field_year_and_month_of_year() {
     let fx = Fx::adds(adds);
     let view = fx.view();
     let y = view.all().partition(
-        "m",
+        &"m".parse().unwrap(),
         &KeySpec::DatePart {
             part: DatePart::Year,
             tz_local: false,
@@ -2493,7 +2540,7 @@ fn partition_month_field_year_and_month_of_year() {
     assert_eq!(y[0].key, "2019");
     assert_eq!(y[0].ids, loc_ids([1, 2]));
     let mo = view.all().partition(
-        "m",
+        &"m".parse().unwrap(),
         &KeySpec::DatePart {
             part: DatePart::MonthOfYear,
             tz_local: false,
@@ -2529,7 +2576,10 @@ fn partition_respects_the_selector() {
         locations: loc_ids([1, 2]),
         name: None,
     });
-    let groups = view.all().within(&set).partition("c", &KeySpec::Value);
+    let groups = view
+        .all()
+        .within(&set)
+        .partition(&"c".parse().unwrap(), &KeySpec::Value);
     assert_eq!(
         groups.iter().find(|g| g.key == "FR").unwrap().ids,
         loc_ids([1])
@@ -2930,7 +2980,7 @@ fn within_selector(t: &WithinTree) -> Selector {
         },
         WithinTree::Ranked(k, ascending) => Selector::Ranked {
             selection: None,
-            expr: "heading".into(),
+            expr: "heading".parse().unwrap(),
             k: Some(*k),
             ascending: *ascending,
         },
@@ -3149,7 +3199,7 @@ fn count_by_matches_the_group_sizes_partition_reports() {
 
     let mut counted = view
         .all()
-        .count_by(&["c".into()], &KeySpec::Value)
+        .count_by(&["c".parse().unwrap()], &KeySpec::Value)
         .remove(0);
     counted.counts.sort();
     assert_eq!(
@@ -3160,7 +3210,7 @@ fn count_by_matches_the_group_sizes_partition_reports() {
 
     let mut sizes: Vec<(String, u32)> = view
         .all()
-        .partition("c", &KeySpec::Value)
+        .partition(&"c".parse().unwrap(), &KeySpec::Value)
         .into_iter()
         .map(|g| (g.key, g.ids.len() as u32))
         .collect();
@@ -3178,7 +3228,9 @@ fn count_by_counts_each_field_as_it_would_alone() {
     ];
     let fx = Fx::base(&locs);
     let view = fx.view();
-    let fields: Vec<String> = ["c", "n", "l", "missing"].map(String::from).into();
+    let fields: Vec<field_expr::Expr> = ["c", "n", "l", "missing"]
+        .map(|field| field.parse().unwrap())
+        .into();
 
     for spec in [
         KeySpec::Value,
@@ -3221,7 +3273,7 @@ fn count_by_counts_each_tag_id() {
 
     let mut tags = view
         .all()
-        .count_by(&["tags".into()], &KeySpec::Value)
+        .count_by(&["tags".parse().unwrap()], &KeySpec::Value)
         .remove(0);
     tags.counts.sort();
     assert_eq!(
@@ -3241,7 +3293,7 @@ fn partition_value_fans_a_list_out_over_its_members() {
     let fx = Fx::adds(locs);
     let view = fx.view();
 
-    let mut groups = view.all().partition("c", &KeySpec::Value);
+    let mut groups = view.all().partition(&"c".parse().unwrap(), &KeySpec::Value);
     groups.sort_by(|a, b| a.key.cmp(&b.key));
     assert_eq!(
         groups.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(),
@@ -3257,7 +3309,7 @@ fn partition_value_joins_a_group_once_per_row() {
     let fx = Fx::adds(locs);
     let view = fx.view();
 
-    let mut groups = view.all().partition("c", &KeySpec::Value);
+    let mut groups = view.all().partition(&"c".parse().unwrap(), &KeySpec::Value);
     groups.sort_by(|a, b| a.key.cmp(&b.key));
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].ids, loc_ids([1]));
@@ -3276,7 +3328,7 @@ fn count_by_covers_a_row_once_though_its_list_spans_groups() {
 
     let counted = view
         .all()
-        .count_by(&["c".into()], &KeySpec::Value)
+        .count_by(&["c".parse().unwrap()], &KeySpec::Value)
         .remove(0);
     let summed: u32 = counted.counts.iter().map(|(_, n)| n).sum();
     assert_eq!(summed, 4);
@@ -3293,7 +3345,7 @@ fn partition_date_parts_read_nothing_from_a_list() {
     let view = fx.view();
 
     let groups = view.all().partition(
-        "c",
+        &"c".parse().unwrap(),
         &KeySpec::DatePart {
             part: DatePart::Year,
             tz_local: false,
@@ -3641,7 +3693,7 @@ fn every_projection_honours_a_named_id_list() {
     );
     assert_eq!(scope.distinct_values("c"), vec!["FR"]);
     assert_eq!(
-        scope.count_by(&["c".into()], &KeySpec::Value)[0].counts,
+        scope.count_by(&["c".parse().unwrap()], &KeySpec::Value)[0].counts,
         vec![("FR".to_string(), 2u32)]
     );
 }
@@ -3765,17 +3817,21 @@ fn ranked_with_overlay_uses_patched_values_and_skips_dead() {
     let view = fx.view();
 
     // top-2 descending: id 3 (patched to 99) and id 4 (80). id 2 is dead.
-    let top2 = view.all().ranked("val", Some(2), false);
+    let top2 = view
+        .all()
+        .ranked(&"val".parse().unwrap(), Some(2), Order::Descending);
     assert_eq!(top2, loc_ids([3, 4]));
 
     // top-1 ascending: id 1 (10), the smallest among alive rows.
-    let bottom1 = view.all().ranked("val", Some(1), true);
+    let bottom1 = view
+        .all()
+        .ranked(&"val".parse().unwrap(), Some(1), Order::Ascending);
     assert_eq!(bottom1, loc_ids([1]));
 
     // through resolve: the full Ranked selector should agree.
     let sel = Selector::Ranked {
         selection: None,
-        expr: "val".into(),
+        expr: "val".parse().unwrap(),
         k: Some(2),
         ascending: false,
     };
@@ -3833,29 +3889,23 @@ fn notcontains_passes_for_absent_element() {
 }
 
 #[test]
-fn contains_on_scalar_is_always_false() {
-    assert!(!compare_filter(
-        &serde_json::json!("x"),
-        &FilterOp::Contains {
-            value: serde_json::json!("x")
-        }
-    ));
-    assert!(!compare_filter(
-        &serde_json::json!(42),
-        &FilterOp::Contains {
-            value: serde_json::json!(42)
-        }
-    ));
+fn contains_on_a_scalar_tests_text_for_a_substring_and_nothing_else() {
+    let contains = |held: serde_json::Value, value: serde_json::Value| {
+        compare_filter(&held, &FilterOp::Contains { value })
+    };
+    assert!(contains(serde_json::json!("xyz"), serde_json::json!("y")));
+    assert!(!contains(serde_json::json!("xyz"), serde_json::json!("Y")));
+    assert!(!contains(serde_json::json!(42), serde_json::json!(42)));
 }
 
 #[test]
-fn notcontains_on_scalar_is_always_false() {
-    assert!(!compare_filter(
-        &serde_json::json!("x"),
-        &FilterOp::Notcontains {
-            value: serde_json::json!("y")
-        }
-    ));
+fn notcontains_on_a_scalar_holds_only_for_text_without_the_substring() {
+    let lacks = |held: serde_json::Value, value: serde_json::Value| {
+        compare_filter(&held, &FilterOp::Notcontains { value })
+    };
+    assert!(lacks(serde_json::json!("x"), serde_json::json!("y")));
+    assert!(!lacks(serde_json::json!("xyz"), serde_json::json!("y")));
+    assert!(!lacks(serde_json::json!(42), serde_json::json!(7)));
 }
 
 #[test]
@@ -3864,7 +3914,7 @@ fn contains_notcontains_end_to_end_via_resolve() {
         loc_extra(1, serde_json::json!({"items": ["a", "b"]})),
         loc_extra(2, serde_json::json!({"items": ["b", "c"]})),
         loc_extra(3, serde_json::json!({"items": ["a", "c"]})),
-        loc_extra(4, serde_json::json!({"items": "scalar"})),
+        loc_extra(4, serde_json::json!({"items": 7})),
     ];
     let fx = Fx::adds(locs);
     let view = fx.view();
@@ -3872,7 +3922,7 @@ fn contains_notcontains_end_to_end_via_resolve() {
         field: "items".into(),
         test: op,
     };
-    // Contains "a": arrays [1] and [3] have "a"; scalar [4] does not match.
+    // Contains "a": arrays [1] and [3] have "a"; the number [4] does not match.
     assert_eq!(
         ids_of(
             &view,
@@ -4053,7 +4103,7 @@ fn resolve_within_ranked_equals_resolve_then_intersect() {
     let view = fx.view();
     let ranked_sel = Selector::Ranked {
         selection: None,
-        expr: "v".into(),
+        expr: "v".parse().unwrap(),
         k: Some(2),
         ascending: false,
     };
@@ -4110,8 +4160,7 @@ fn resolve_fields_reports_each_requested_field_by_position() {
     let view = fx.view();
     let all = view.all();
     let rows: Vec<RowRef> = all.rows().collect();
-    assert!(!rows[0].matches(&Selector::Uncommitted));
-    assert!(rows[1].matches(&Selector::Uncommitted));
+    assert_eq!(ids_of(&view, &Selector::Uncommitted), vec![2]);
 
     let fields = [
         "b", "heading", "n", "missing", "timezone", "panoId", "timezone", "a",

@@ -151,7 +151,11 @@ async function analyze(): Promise<Analysis> {
 	const exclusive = exclusiveGroups(selectors);
 	const [sizes, countsBy] = await Promise.all([
 		MMA.Query.read(exclusive, { kind: "count" }),
-		MMA.Query.read(exclusive, { kind: "countBy", fields, key: { kind: "value" } }),
+		MMA.Query.read(exclusive, {
+			kind: "countBy",
+			by: fields.map(MMA.fieldExpr),
+			key: { kind: "value" },
+		}),
 	]);
 	const groups = sizes.map((size, g) => ({
 		size,

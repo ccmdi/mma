@@ -1,3 +1,4 @@
+import { fieldExpr } from "@/store/expr";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { Store } from "@/store/store";
 import { Edit } from "@/store/edit";
@@ -168,7 +169,11 @@ export function GradientSidebar({ onClose }: { onClose: () => void }) {
 								tzLocal: dateTimezone === "location",
 							};
 
-			const groups = await Query.read(picker.selector, { kind: "groupBy", field: fieldKey, key });
+			const groups = await Query.read(picker.selector, {
+				kind: "groupBy",
+				by: fieldExpr(fieldKey),
+				key,
+			});
 			if (key.kind !== "numericBin") groups.sort((a, b) => compareNatural(a.key, b.key));
 			const skipped = await countMissingTimezone(
 				picker.selector,

@@ -17,6 +17,7 @@ vi.mock("@/bindings.gen", () => ({
 }));
 vi.mock("@/lib/commands", () => ({
 	cmd: {
+		pluginFieldsSet: async () => {},
 		providerRegister: async (def: unknown) => {
 			h.registered.push(def);
 		},

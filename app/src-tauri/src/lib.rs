@@ -179,6 +179,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             store::commands::polygon_contains_points,
             store::commands::polygon_bounds,
             selections::field_expr::expr_error,
+            selections::plugin_fields_set,
             store::commands::store_country_distribution,
             store::commands::store_step,
             store::commands::selection_build,
@@ -326,7 +327,7 @@ fn export_worker_wire() -> Result<(), String> {
     Ok(())
 }
 
-fn wire_string_enums() -> [(&'static str, TsConst); 17] {
+fn wire_string_enums() -> [(&'static str, TsConst); 18] {
     [
         ("CameraType", store::maps::CameraType::ts_const().api()),
         ("CapturePick", store::maps::CapturePick::ts_const().api()),
@@ -337,6 +338,7 @@ fn wire_string_enums() -> [(&'static str, TsConst); 17] {
             "FirstSyncMode",
             sync::FirstSyncMode::ts_const().api().unstable(),
         ),
+        ("Grammar", selections::field_expr::Grammar::ts_const()),
         (
             "IssueState",
             net::github::IssueState::ts_const().api().unstable(),

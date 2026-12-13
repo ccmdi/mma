@@ -1,6 +1,7 @@
 import { createFieldDef } from "@/types";
 import { describe, it, expect, vi } from "vitest";
 
+vi.mock("@/lib/commands", async () => (await import("./fixtures/mocks")).cmdProxy({}));
 vi.mock("@/lib/util/log", () => ({
 	log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {}, trace: () => {} },
 }));

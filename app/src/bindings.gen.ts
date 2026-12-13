@@ -2,7 +2,7 @@
 
 import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 import * as __TAURI_EVENT from "@tauri-apps/api/event";
-import type { CameraType, CapturePick, DatePart, FieldType, Group, FirstSyncMode, IssueState, MapShape, MergeWinner, Place, RateCost, ReviewMode, ResolutionSide, Sink, Stack, Timeline, SyncTrigger } from "./bindings.consts";
+import type { CameraType, CapturePick, DatePart, FieldType, Group, FirstSyncMode, Grammar, IssueState, MapShape, MergeWinner, Place, RateCost, ReviewMode, ResolutionSide, Sink, Stack, Timeline, SyncTrigger } from "./bindings.consts";
 
 /** Commands */
 export const commands = {
@@ -182,8 +182,13 @@ export const commands = {
 	 *  has no vertices. `west > east` means the box crosses the antimeridian.
 	 */
 	polygonBounds: (polygon: PolygonGeometry) => __TAURI_INVOKE<[number, number, number, number] | null>("polygon_bounds", { polygon: ({...polygon,coordinates:polygon.coordinates.map(i=>i.map(i=>i.map(i=>i))),extraPolygons:polygon.extraPolygons==null?polygon.extraPolygons:polygon.extraPolygons.map(i=>i.map(i=>i.map(i=>i.map(i=>i))))}) }).then((v) => (v==null?v:v.map(i=>i) as typeof v)),
-	/**  The syntax error in `src`, or `null` when it parses. */
-	exprError: (src: string) => __TAURI_INVOKE<ExprError | null>("expr_error", { src }),
+	/**  What is wrong with `src` read as `grammar`, checked against the window's open map. */
+	exprError: (src: string, grammar: Grammar) => __TAURI_INVOKE<Checked>("expr_error", { src, grammar }),
+	/**
+	 *  Replace the field definitions the window's plugins declare, and resolve the listed
+	 *  selections again under them.
+	 */
+	pluginFieldsSet: (fields: { [key in string]: FieldDef }) => __TAURI_INVOKE<null>("plugin_fields_set", { fields }),
 	/**
 	 *  Count locations by country using offline point-in-polygon. Returns (ISO-A2, count) pairs.
 	 *  `level` selects border precision, falling back to "light" if unavailable.
@@ -471,8 +476,11 @@ export type AppReady = {
 
 /**  A question about the selected locations. */
 export type Ask = 
-/**  Their ids: ascending, or a ranked selector's order. */
-{ kind: "ids" } | 
+/**
+ *  Their ids: in `rank` order when one is given, else ascending or a ranked selector's
+ *  order.
+ */
+{ kind: "ids"; rank?: string | null } | 
 /**  The ids a spaced pick at the root kept, with the spacing it settled on. */
 { kind: "spacing" } | 
 /**  How many there are. */
@@ -486,13 +494,16 @@ export type Ask =
 { kind: "columns"; fields: string[] } | 
 /**  Distinct values of `field`, sorted. */
 { kind: "values"; field: string } | 
-/**  Groups by a derived key of `field`: `{ key, ids, bin }` per group. */
-{ kind: "groupBy"; field: string; key: KeySpec } | 
 /**
- *  Counts by a derived key of each field, with how many distinct locations the groups
- *  cover, one result per field.
+ *  Groups by a derived key of what the expression `by` comes to: `{ key, ids, bin }`
+ *  per group.
  */
-{ kind: "countBy"; fields: string[]; key: KeySpec } | 
+{ kind: "groupBy"; by: string; key: KeySpec } | 
+/**
+ *  Counts by a derived key of each expression in `by`, with how many distinct locations
+ *  the groups cover, one result per expression.
+ */
+{ kind: "countBy"; by: string[]; key: KeySpec } | 
 /**  How many locations hold a value for each field, key-sorted. */
 { kind: "coverage" } | 
 /**  Bounding box `[west, south, east, north]`, or `null` when nothing matches. */
@@ -551,6 +562,14 @@ export type ChangeEvent = {
 	/**  How the derived state moved, as a JSON Patch over what the window holds. */
 	patch: PatchOp[],
 } & Keys<number>;
+
+/**  What a check of typed text found. */
+export type Checked = {
+	/**  Why the text does not parse. */
+	error: ExprError | null,
+	/**  A field the text reads that the open map does not have. */
+	unknownField: string | null,
+};
 
 /**  A map in this app copied from another app's, and where it came from. */
 export type CollabCopy = {
@@ -900,6 +919,7 @@ export type GhUser = {
 };
 
 
+
 /**  One value of a field as the map holds it. */
 export type HeldValue = {
 	/**  Optional metadata for an interned value. */
@@ -1107,8 +1127,9 @@ export type LocationOp =
  */
 { kind: "set"; key: string; value: unknown } | 
 /**
- *  Assign `key = expr(location)` per location. A location where the expression cannot evaluate (a
- *  missing or non-numeric field, a non-finite result) is reported back by id.
+ *  Assign `key = expr(location)` per location. A location where the expression comes to
+ *  nothing the field can hold (a missing field, a non-finite result, text for a number
+ *  field) is reported back by id.
  */
 { kind: "expr"; key: string; expr: string } | 
 /**
@@ -1198,8 +1219,9 @@ export type MapPreferences = {
 	 */
 	duplicateScore?: string | null,
 	/**
-	 *  The order a review pass walks its worklist: a field expression scoring the location,
-	 *  highest first. `null` (or blank) keeps the order the selection resolved in.
+	 *  The order a review pass walks its worklist: a score walked highest first, or
+	 *  `asc(score)` for lowest first. `null` (or blank) keeps the order the selection
+	 *  resolved in.
 	 */
 	reviewOrder?: string | null,
 	/**  Whether a bulk pin resolves pano ids before pinning. */

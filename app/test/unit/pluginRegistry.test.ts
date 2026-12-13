@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createFieldDef } from "@/types";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+vi.mock("@/lib/commands", async () => (await import("./fixtures/mocks")).cmdProxy({}));
 import type { Plugin } from "@/plugins/registry";
 import {
 	registerPlugin,

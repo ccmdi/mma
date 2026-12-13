@@ -1,8 +1,14 @@
 use super::*;
-use crate::selections::{Selection, Selector};
+use crate::selections::{
+    FieldRegistry, KeySpec, LocView, NumericBinning, Records, Selection, Selector,
+};
+use crate::store::engine::{Tracked, ValueRecord};
+use crate::store::maps::FieldDef;
+use crate::test_util::Fx;
 use crate::types::{Location, LocationFlags, RawExtra};
 use mma_algebra::Id;
 use serde_json::json;
+use std::collections::HashMap;
 
 type Row = Location;
 
@@ -41,6 +47,10 @@ fn parse(src: &str) -> ExprResult<Expr> {
 
 fn run(src: &str, fields: &Row) -> Option<f64> {
     parse(src).unwrap().number(&RowRef::from_loc(fields))
+}
+
+fn value(src: &str, fields: &Row) -> Option<Value> {
+    parse(src).unwrap().value(&RowRef::from_loc(fields))
 }
 
 fn holds(src: &str, fields: &Row) -> bool {
@@ -171,9 +181,33 @@ fn every_kind_serialises_with_its_parameters() {
 }
 
 #[test]
-fn the_live_check_reports_only_failures() {
-    assert_eq!(expr_error("a + 1".into()), None);
-    assert_eq!(expr_error("a +".into()), Some(ExprError::UnexpectedEnd));
+fn the_live_check_reports_a_syntax_error_or_else_an_unknown_field() {
+    let names = Names::builtins();
+    let check = |src: &str, grammar: Grammar| grammar.check(src, Some(&names));
+    let sound = Checked {
+        error: None,
+        unknown_field: None,
+    };
+    assert_eq!(check("heading + 1", Grammar::Expr), sound);
+    assert_eq!(
+        check("a +", Grammar::Expr).error,
+        Some(ExprError::UnexpectedEnd)
+    );
+    assert_eq!(
+        check("heading + `sun azimuth`", Grammar::Expr),
+        Checked {
+            error: None,
+            unknown_field: Some("sun azimuth".into())
+        }
+    );
+    assert_eq!(Grammar::Expr.check("anything + 1", None), sound);
+    assert_eq!(check("desc(heading)", Grammar::Rank), sound);
+    assert_eq!(
+        check("desc(heading)", Grammar::Expr).error,
+        Some(ExprError::UnknownFunction {
+            name: "desc".into()
+        })
+    );
 }
 
 #[test]
@@ -446,6 +480,36 @@ fn the_local_clock_reads_a_timestamp_in_the_rows_own_timezone() {
     );
 }
 
+#[test]
+fn an_expression_comes_to_text_a_truth_or_a_list_as_well_as_a_number() {
+    let r = json_row(&[
+        ("altitude", json!(1200)),
+        ("country", json!("FR")),
+        ("tags", json!([7, 8])),
+    ]);
+    assert_eq!(value("country", &r), Some(json!("FR")));
+    assert_eq!(
+        value("if(altitude > 1000, \"high\", \"low\")", &r),
+        Some(json!("high"))
+    );
+    assert_eq!(value("altitude > 1000", &r), Some(json!(true)));
+    assert_eq!(
+        value("!has(missing) && altitude < 5", &r),
+        Some(json!(false))
+    );
+    assert_eq!(value("tags", &r), Some(json!([7, 8])));
+    assert_eq!(value("altitude / 0", &r), None);
+    assert_eq!(value("missing", &r), None);
+    assert_eq!(value("missing > 1", &r), None);
+    assert_eq!(value("!(missing > 1)", &r), None);
+    assert_eq!(value("\"5\" + 1", &r), Some(json!(6)));
+    assert_eq!(value("null", &r), None);
+    assert_eq!(
+        value("if(country == \"FR\", country, 1) == \"FR\"", &r),
+        Some(json!(true))
+    );
+}
+
 /// Every stored filter test with the expression it spells.
 fn stored_tests() -> Vec<(Value, &'static str)> {
     vec![
@@ -550,22 +614,14 @@ fn a_where_selector_travels_as_its_text() {
 }
 
 #[test]
-fn stored_text_that_spells_no_expression_names_a_field() {
-    let read = |text: &str| -> Selector {
-        serde_json::from_value(
-            json!({"type": "Ranked", "selection": null, "expr": text, "k": 3, "ascending": false}),
-        )
-        .unwrap()
-    };
-    let Selector::Ranked { expr, .. } = read("my field") else {
-        panic!("a ranking");
-    };
-    assert_eq!(expr, Expr::field("my field", Clock::Utc));
-    assert_eq!(expr.to_string(), "`my field`");
-    let Selector::Ranked { expr, .. } = read("tagCount + altitude") else {
-        panic!("a ranking");
-    };
-    assert_eq!(expr, parse("tagCount + altitude").unwrap());
+fn text_that_is_no_expression_fails_to_deserialize() {
+    let read = |selector: Value| serde_json::from_value::<Selector>(selector);
+    assert!(read(json!({"type": "Where", "expr": "a >"})).is_err());
+    assert!(read(
+        json!({"type": "Ranked", "selection": null, "expr": "a >", "k": 3, "ascending": false})
+    )
+    .is_err());
+    assert!(serde_json::from_value::<Rank>(json!("desc(a >)")).is_err());
 }
 
 #[test]
@@ -577,8 +633,365 @@ fn quoted_text_matches_the_shared_mirror_cases() {
         let (key, text) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
         assert_eq!(parse(text), Ok(Expr::field(key, Clock::Utc)), "{text}");
     }
-    for case in quoting["literals"].as_array().unwrap() {
-        let text = case[1].as_str().unwrap();
-        assert_eq!(parse(text), Ok(Expr::lit(case[0].clone())), "{text}");
+}
+
+fn field_def(def: Value) -> FieldDef {
+    serde_json::from_value(def).unwrap()
+}
+
+/// Rows numbered from 1, each holding its `pairs`.
+fn rows(each: &[&[(&str, Value)]]) -> Vec<Row> {
+    let numbered = each.iter().zip(1..);
+    numbered
+        .map(|(pairs, id)| Location {
+            id: Id::new(id),
+            ..json_row(pairs)
+        })
+        .collect()
+}
+
+fn headings() -> Vec<Row> {
+    rows(
+        &[350, 0, 10, 100, 200]
+            .map(|heading| [("heading", json!(heading))])
+            .each_ref()
+            .map(|r| &r[..]),
+    )
+}
+
+/// The ids of `rows` that `text` selects, read through `names`.
+fn selected(rows: &[Row], names: Names, text: &str) -> Vec<u32> {
+    let (dead, patches) = Default::default();
+    let view = LocView::new(None, &dead, &patches, rows, None, names);
+    let selector = Selection::of(Selector::Where {
+        expr: parse(text).unwrap(),
+    })
+    .selector;
+    let ids = view.select(&selector).ids();
+    ids.iter().map(Id::get).collect()
+}
+
+#[test]
+fn a_range_on_a_circular_field_wraps_only_when_its_bounds_leave_the_cycle_or_run_backwards() {
+    let names = Names::builtins;
+    let none = Vec::<u32>::new();
+    let mut rows = headings();
+    rows.push(Location {
+        id: Id::new(6),
+        heading: -170.0,
+        ..Default::default()
+    });
+    assert_eq!(
+        selected(&rows, names(), "between(heading, 330, 30)"),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        selected(&rows, names(), "between(heading, -30, 30)"),
+        [1, 2, 3]
+    );
+    assert_eq!(selected(&rows, names(), "between(heading, 270, 360)"), [1]);
+    assert_eq!(
+        selected(&rows, names(), "between(heading, 0, 360)"),
+        [1, 2, 3, 4, 5]
+    );
+    assert_eq!(
+        selected(&rows, names(), "between(heading, 30, 330)"),
+        [4, 5]
+    );
+    assert_eq!(selected(&rows, names(), "between(heading, 0, 20)"), [2, 3]);
+    assert_eq!(selected(&rows, names(), "between(heading, 350, 350)"), [1]);
+    assert_eq!(selected(&rows, names(), "heading >= 350"), [1]);
+    assert_eq!(
+        selected(&rows, names(), "between(heading + 0, 330, 30)"),
+        none
+    );
+    assert_eq!(selected(&rows, names(), "between(heading, 190, 200)"), [5]);
+    assert_eq!(selected(&rows, names(), "between(heading, 185, 195)"), none);
+    assert_eq!(
+        selected(&rows, names(), "between(heading, 180, -160)"),
+        [5, 6]
+    );
+}
+
+#[test]
+fn a_row_without_the_field_is_in_no_range_over_it_however_wide() {
+    let defs = HashMap::from([(
+        "bearing".to_string(),
+        field_def(json!({"type": "number", "comparison": {"type": "circular", "period": 360}})),
+    )]);
+    let (plugins, records) = (HashMap::new(), Records::new());
+    let names = || Names::new(FieldRegistry::new(&defs), &plugins, &records);
+    let rows = rows(&[
+        &[("bearing", json!(10))],
+        &[],
+        &[("bearing", json!("north"))],
+    ]);
+    assert_eq!(selected(&rows, names(), "between(bearing, -400, 400)"), [1]);
+    assert_eq!(selected(&rows, names(), "between(bearing, 0, 360)"), [1]);
+    assert_eq!(
+        selected(&rows, names(), "!between(bearing, -400, 400)"),
+        Vec::<u32>::new()
+    );
+}
+
+#[test]
+fn width_bins_over_a_circular_field_hold_each_row_once() {
+    let rows = headings();
+    let bins = [(0, 90), (90, 180), (180, 270), (270, 360)];
+    let held: Vec<Vec<u32>> = bins
+        .iter()
+        .map(|(lo, hi)| {
+            selected(
+                &rows,
+                Names::builtins(),
+                &format!("heading >= {lo} && between(heading, {lo}, {hi}) && heading != {hi}"),
+            )
+        })
+        .collect();
+    assert_eq!(held, [vec![2, 3], vec![4], vec![5], vec![1]]);
+    let whole: Vec<Vec<u32>> = bins
+        .iter()
+        .map(|(lo, hi)| {
+            selected(
+                &rows,
+                Names::builtins(),
+                &format!("between(heading, {lo}, {hi})"),
+            )
+        })
+        .collect();
+    assert_eq!(whole, [vec![2, 3], vec![4], vec![5], vec![1]]);
+}
+
+#[test]
+fn a_bound_range_prints_as_the_range_it_was_written_as() {
+    let expr = parse("!between(heading, 330, 30)").unwrap();
+    let bound = expr.bind(&Names::builtins());
+    assert_ne!(bound, expr);
+    assert_eq!(bound.to_string(), "!between(heading, 330, 30)");
+}
+
+#[test]
+fn a_fields_own_declaration_decides_whether_its_range_wraps() {
+    let circular =
+        || field_def(json!({"type": "number", "comparison": {"type": "circular", "period": 360}}));
+    let defs = HashMap::from([("bearing".to_string(), circular())]);
+    let plugins = HashMap::from([("sunAzimuth".to_string(), circular())]);
+    let (none, records) = (HashMap::new(), Records::new());
+    let names = || Names::new(FieldRegistry::new(&defs), &plugins, &records);
+    let rows = rows(&[
+        &[
+            ("bearing", json!(350)),
+            ("slope", json!(350)),
+            ("sunAzimuth", json!(350)),
+        ],
+        &[
+            ("bearing", json!(100)),
+            ("slope", json!(100)),
+            ("sunAzimuth", json!(100)),
+        ],
+    ]);
+    assert_eq!(selected(&rows, names(), "between(bearing, 330, 30)"), [1]);
+    assert_eq!(
+        selected(&rows, names(), "between(sunAzimuth, 330, 30)"),
+        [1]
+    );
+    assert_eq!(
+        selected(&rows, names(), "between(slope, 330, 30)"),
+        Vec::<u32>::new()
+    );
+    assert_eq!(selected(&rows, names(), "between(slope, 30, 330)"), [2]);
+    assert!(names().knows("sunAzimuth"));
+    let unplugged = Names::new(FieldRegistry::new(&defs), &none, &records);
+    assert_eq!(
+        selected(&rows, unplugged, "between(sunAzimuth, 330, 30)"),
+        Vec::<u32>::new()
+    );
+}
+
+#[test]
+fn a_stored_filter_range_wraps_the_way_the_expression_does() {
+    let fx = Fx::adds(headings());
+    let stored: Selector = serde_json::from_value(json!({
+        "type": "Filter",
+        "field": "heading",
+        "test": {"op": "between", "lo": 330, "hi": 30},
+    }))
+    .unwrap();
+    let ids = fx.view().select(&stored).ids();
+    assert_eq!(ids.iter().map(Id::get).collect::<Vec<_>>(), [1, 2, 3]);
+    let row_test = stored.row_test(&Names::builtins()).unwrap();
+    let kept: Vec<bool> = headings()
+        .iter()
+        .map(|row| row_test.holds(&RowRef::from_loc(row)))
+        .collect();
+    assert_eq!(kept, [true, true, true, false, false]);
+}
+
+#[test]
+fn text_tested_for_in_an_interned_field_is_the_value_of_that_name() {
+    let defs = HashMap::new();
+    let keep = ValueRecord {
+        id: Id::new(7),
+        name: Some("Keep".into()),
+        ..Default::default()
+    };
+    let records: Records = HashMap::from([(
+        "tags".to_string(),
+        Tracked::new(HashMap::from([(keep.id, keep)])),
+    )]);
+    let plugins = HashMap::new();
+    let names = || Names::new(FieldRegistry::new(&defs), &plugins, &records);
+    let rows = rows(&[
+        &[("tags", json!([7, 8]))],
+        &[("tags", json!([8]))],
+        &[("uploader", json!("Keep"))],
+    ]);
+    assert_eq!(selected(&rows, names(), "contains(tags, \"Keep\")"), [1]);
+    assert_eq!(selected(&rows, names(), "contains(tags, \" keep \")"), [1]);
+    assert_eq!(
+        selected(&rows, names(), "contains(tags, \"Missing\")"),
+        Vec::<u32>::new()
+    );
+    assert_eq!(selected(&rows, names(), "!contains(tags, \"Keep\")"), [2]);
+    assert_eq!(
+        selected(&rows, names(), "contains(uploader, \"Keep\")"),
+        [3]
+    );
+    assert_eq!(
+        selected(&rows, Names::builtins(), "contains(tags, \"Keep\")"),
+        Vec::<u32>::new()
+    );
+
+    let score = crate::selections::parse_duplicate_score(
+        Some("contains(tags, \"Keep\") * 10 + tagCount"),
+        &names(),
+    )
+    .unwrap();
+    let scores: Vec<_> = rows
+        .iter()
+        .map(|row| score.number(&RowRef::from_loc(row)))
+        .collect();
+    assert_eq!(scores, [Some(12.0), Some(1.0), Some(0.0)]);
+}
+
+#[test]
+fn contains_on_text_is_a_case_sensitive_substring_test() {
+    let r = json_row(&[("uploader", json!("Google")), ("n", json!(5))]);
+    assert!(holds("contains(uploader, \"oog\")", &r));
+    assert!(!holds("contains(uploader, \"OOG\")", &r));
+    assert!(holds("!contains(uploader, \"OOG\")", &r));
+    assert!(!holds("contains(n, 5)", &r));
+    assert!(!holds("!contains(n, 5)", &r));
+}
+
+#[test]
+fn len_counts_the_members_of_a_list_and_the_characters_of_text() {
+    let r = json_row(&[
+        ("coverageDates", json!(["2019-01", "2020-02"])),
+        ("none", json!([])),
+        ("word", json!("h\u{e9}llo")),
+        ("n", json!(12)),
+    ]);
+    assert_eq!(run("len(coverageDates)", &r), Some(2.0));
+    assert_eq!(run("len(none)", &r), Some(0.0));
+    assert_eq!(run("len(word)", &r), Some(5.0));
+    assert_eq!(run("len(n)", &r), None);
+    assert_eq!(run("len(missing)", &r), None);
+    assert_eq!(
+        roundtrip("len(coverageDates) > 1"),
+        "len(coverageDates) > 1"
+    );
+}
+
+#[test]
+fn grouping_by_len_makes_one_group_per_count_where_a_list_makes_one_per_member() {
+    let rows = rows(&[
+        &[("coverageDates", json!(["2019-01", "2020-02"]))],
+        &[("coverageDates", json!(["2019-01"]))],
+        &[("coverageDates", json!([]))],
+        &[("coverageDates", json!(["2021-05", "2022-06"]))],
+        &[],
+    ]);
+    let fx = Fx::adds(rows);
+    let view = fx.view();
+    let groups = |by: &str, spec: KeySpec| -> Vec<(String, Vec<u32>)> {
+        let groups = view.all().partition(&parse(by).unwrap(), &spec);
+        groups
+            .into_iter()
+            .map(|g| (g.key, g.ids.iter().map(|id| id.get()).collect()))
+            .collect()
+    };
+    let named = |pairs: &[(&str, &[u32])]| -> Vec<(String, Vec<u32>)> {
+        pairs
+            .iter()
+            .map(|(key, ids)| (key.to_string(), ids.to_vec()))
+            .collect()
+    };
+    assert_eq!(
+        groups("len(coverageDates)", KeySpec::Value),
+        named(&[("2", &[1, 4]), ("1", &[2]), ("0", &[3])])
+    );
+    assert_eq!(
+        groups("coverageDates", KeySpec::Value),
+        named(&[
+            ("2019-01", &[1, 2]),
+            ("2020-02", &[1]),
+            ("2021-05", &[4]),
+            ("2022-06", &[4])
+        ])
+    );
+    assert_eq!(
+        groups(
+            "if(len(coverageDates) > 1, \"many\", \"few\")",
+            KeySpec::Value
+        ),
+        named(&[("many", &[1, 4]), ("few", &[2, 3, 5])])
+    );
+    let binned = KeySpec::NumericBin {
+        binning: NumericBinning::Width { w: 2.0 },
+    };
+    assert_eq!(
+        groups("len(coverageDates)", binned),
+        named(&[("0\u{2013}2", &[2, 3]), ("2\u{2013}4", &[1, 4])])
+    );
+    let counted = view
+        .all()
+        .count_by(&[parse("len(coverageDates)").unwrap()], &KeySpec::Value)
+        .remove(0);
+    assert_eq!(counted.covered, 4);
+    assert_eq!(
+        counted.counts,
+        [
+            ("2".to_string(), 2),
+            ("1".to_string(), 1),
+            ("0".to_string(), 1)
+        ]
+    );
+}
+
+#[test]
+fn an_ordering_puts_the_highest_first_unless_it_asks_for_the_lowest() {
+    let rank = |text: &str| text.parse::<Rank>().unwrap();
+    assert_eq!(rank("desc(tagCount + 1)").order, Order::Descending);
+    assert_eq!(rank(" asc ( tagCount )").order, Order::Ascending);
+    assert_eq!(rank("-year").order, Order::Descending);
+    assert_eq!(rank("-year").to_string(), "desc(-year)");
+    assert_eq!(
+        rank("desc(tagCount + 1)").expr,
+        parse("tagCount + 1").unwrap()
+    );
+    for text in ["desc(tagCount + 1)", "asc(-year)"] {
+        assert_eq!(rank(text).to_string(), text);
     }
+    assert_eq!("desc(a +".parse::<Rank>(), Err(ExprError::UnexpectedEnd));
+}
+
+#[test]
+fn rows_rate_numbers_before_text_and_numeric_text_as_its_number() {
+    let rate = Rating::of;
+    assert_eq!(rate(json!("12")), Some(Rating::Number(12.0)));
+    assert_eq!(rate(json!(true)), Some(Rating::Number(1.0)));
+    assert_eq!(rate(json!(["a", "b"])), Some(Rating::Number(2.0)));
+    assert_eq!(rate(json!("2020-03")), Some(Rating::Text("2020-03".into())));
+    assert_eq!(rate(json!(null)), None);
 }

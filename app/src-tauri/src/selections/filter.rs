@@ -1,10 +1,10 @@
 //! Field filters: the built-in field table and value comparison rules.
 
 use super::*;
-use crate::store::engine::ValueRecord;
+use crate::store::engine::{Finished, StoreState, Tracked, ValueRecord, WindowLabel};
 use crate::store::maps::{ComparisonType, FieldDef, FieldType};
 use crate::types::{location_fields, AppError, AppResult, Location};
-use mma_algebra::{Edit, Field, Id, JsonWrite, Op, Patch, Patchable};
+use mma_algebra::{unique_name, Constrained, Edit, Field, Id, JsonWrite, Op, Patch, Patchable};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -577,7 +577,91 @@ pub(super) fn val_to_str(v: &serde_json::Value) -> String {
 }
 
 /// Try to extract an f64 from a JSON value: native number or parseable string.
-pub(super) fn as_f64(v: &serde_json::Value) -> Option<f64> {
+pub fn as_f64(v: &serde_json::Value) -> Option<f64> {
     v.as_f64()
         .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+/// Replace the field definitions the window's plugins declare, and resolve the listed
+/// selections again under them.
+#[tauri::command]
+#[specta::specta]
+pub async fn plugin_fields_set(
+    label: WindowLabel,
+    state: tauri::State<'_, StoreState>,
+    fields: HashMap<String, FieldDef>,
+) -> AppResult<()> {
+    let mut state = state.lock()?;
+    let Ok(store) = state.store_for_window(&label) else {
+        return Ok(());
+    };
+    if store.plugin_fields != fields {
+        store.plugin_fields = fields;
+        if !store.selections.is_empty() {
+            store.finish(Finished::Base, &HashMap::new());
+        }
+    }
+    Ok(())
+}
+
+/// The value records of each interned field, by field key.
+pub type Records = HashMap<String, Tracked<HashMap<Id<ValueRecord>, ValueRecord>>>;
+
+/// What an expression's names mean on one map: the cycle each field is declared to run
+/// on, and the id each interned value goes by.
+#[derive(Clone, Copy)]
+pub struct Names<'a> {
+    fields: FieldRegistry<'a>,
+    plugins: &'a HashMap<String, FieldDef>,
+    records: &'a Records,
+}
+
+impl<'a> Names<'a> {
+    pub fn new(
+        fields: FieldRegistry<'a>,
+        plugins: &'a HashMap<String, FieldDef>,
+        records: &'a Records,
+    ) -> Self {
+        Names {
+            fields,
+            plugins,
+            records,
+        }
+    }
+
+    /// The names of a map that defines no fields and holds no values.
+    pub fn builtins() -> Names<'static> {
+        static NONE: OnceLock<(HashMap<String, FieldDef>, Records)> = OnceLock::new();
+        let (fields, records) = NONE.get_or_init(Default::default);
+        Names::new(FieldRegistry::new(fields), fields, records)
+    }
+
+    fn declared<T>(&self, key: &str, read: impl Fn(&FieldDef) -> Option<T>) -> Option<T> {
+        let own = self.fields.get(key).and_then(&read);
+        own.or_else(|| self.plugins.get(key).and_then(&read))
+    }
+
+    /// The period `key` is declared to wrap at, when it is circular.
+    pub fn period(&self, key: &str) -> Option<f64> {
+        self.declared(key, |def| match def.comparison.as_ref()? {
+            ComparisonType::Circular { period } => Some(*period),
+            ComparisonType::Linear | ComparisonType::Categorical => None,
+        })
+    }
+
+    /// Whether any field goes by `key`.
+    pub fn knows(&self, key: &str) -> bool {
+        self.declared(key, |_| Some(())).is_some()
+    }
+
+    /// The id `field` interns the value named `name` under, `Some(None)` when it interns
+    /// no such value and `None` when it interns nothing.
+    pub fn value_named(&self, field: &str, name: &str) -> Option<Option<u32>> {
+        self.fields.get(field).filter(|def| def.interned)?;
+        let name = unique_name(name);
+        Some(self.records.get(field).and_then(|records| {
+            let named = records.values().find(|record| record.unique() == name)?;
+            Some(named.id.get())
+        }))
+    }
 }

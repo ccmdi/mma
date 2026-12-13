@@ -1,3 +1,4 @@
+import { fieldExpr } from "@/store/expr";
 import { Store } from "@/store/store";
 import { SelectionList } from "@/store/selectionList";
 import { Tag } from "@/store/tag";
@@ -146,7 +147,7 @@ async function fieldAxis(
 	} else if (effectiveBuckets) {
 		const groups = await Query.read(scope, {
 			kind: "groupBy",
-			field: fieldKey,
+			by: fieldExpr(fieldKey),
 			key: { kind: "numericBin", binning: { by: "count", n: effectiveBuckets } },
 		});
 		const binOf = new Map<number, string>();
@@ -161,7 +162,7 @@ async function fieldAxis(
 		tally = async (selector) => {
 			const [grouped] = await Query.read(selector, {
 				kind: "countBy",
-				fields: [fieldKey],
+				by: [fieldExpr(fieldKey)],
 				key: { kind: "value" },
 			});
 			return { counts: new Map(grouped.counts), withValue: grouped.covered };

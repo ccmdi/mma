@@ -259,7 +259,6 @@
 	"Conflicts resolved": "Conflictos resueltos",
 	"Connection": "Conexión",
 	"Constant on screen": "Constante en pantalla",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "Constante o expresión sobre campos (p. ej., sunAzimuth, drivingDirection, lat).",
 	"Contains": "Contiene",
 	"Context menu": "Menú contextual",
 	"Cool-Warm": "Frío-Cálido",
@@ -1239,7 +1238,6 @@
 	"Score": "Score",
 	"Score:": "Puntuación:",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "Puntúa cada duplicado; el de mayor puntuación es el que se conserva al combinar o depurar. Al combinar se conservan todas las etiquetas de todos modos, y los empates se resuelven a favor del más antiguo.",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "Puntúa cada localización; una pasada de revisión las recorre de mayor a menor puntuación. En blanco las revisa en el orden en que se resolvió la selección.",
 	"Scoring": "Puntuación",
 	"Scratch map": "Mapa de borrador",
 	"Screenshot button": "Botón de captura de pantalla",
@@ -1876,5 +1874,10 @@
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} de {total} seleccionados ({locations} ubicaciones)",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} es el valor proyectado, {field} la etiqueta del campo. Una / crea una carpeta.",
-	"{name}() takes a field name": "{name}() requiere un nombre de campo"
+	"{name}() takes a field name": "{name}() requiere un nombre de campo",
+	"Compute the value with an expression": "Calcular el valor con una expresión",
+	"Expression...": "Expresión...",
+	"No field is named \"{name}\"": "Ningún campo se llama \"{name}\"",
+	"Count range": "Rango de recuento",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "Puntúa cada ubicación; la revisión las recorre de mayor a menor, o de menor a mayor con asc(score). En blanco, se revisan en el orden en que se resolvió la selección."
 }

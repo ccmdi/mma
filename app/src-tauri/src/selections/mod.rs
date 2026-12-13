@@ -8,9 +8,6 @@
 pub(crate) mod field_expr;
 pub(crate) mod saved;
 
-#[cfg(test)]
-use crate::test_util::{compare_filter, Matches as _, RankedByText as _};
-
 use crate::store::arrow::{Column, Columns};
 use crate::store::engine::{pick_even, pick_spaced, SpacedPickResult, ValueRecord, SPATIAL_CELL_M};
 use crate::store::maps::IndexShape;
@@ -68,6 +65,51 @@ impl Order {
             Order::Ascending
         } else {
             Order::Descending
+        }
+    }
+}
+
+/// What a row ranks by. Numbers come before text whichever end of a ranking is first.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rating {
+    Number(f64),
+    Text(String),
+}
+
+impl Rating {
+    /// How `value` rates: a number, numeric text, a truth and a list's length as numbers,
+    /// any other text as itself.
+    pub fn of(value: serde_json::Value) -> Option<Rating> {
+        match value {
+            serde_json::Value::Bool(truth) => Some(Rating::Number(f64::from(u8::from(truth)))),
+            serde_json::Value::Array(members) => Some(Rating::Number(members.len() as f64)),
+            serde_json::Value::String(text) => Some(match text.parse() {
+                Ok(number) => Rating::Number(number),
+                Err(_) => Rating::Text(text),
+            }),
+            other => other.as_f64().map(Rating::Number),
+        }
+    }
+
+    fn is_text(&self) -> bool {
+        matches!(self, Rating::Text(_))
+    }
+}
+
+impl Eq for Rating {}
+
+impl PartialOrd for Rating {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Rating {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Rating::Number(a), Rating::Number(b)) => a.total_cmp(b),
+            (Rating::Text(a), Rating::Text(b)) => a.cmp(b),
+            _ => self.is_text().cmp(&other.is_text()),
         }
     }
 }
@@ -372,6 +414,25 @@ impl Selection {
         next
     }
 
+    /// This selection with every value it tests for by name tested for by its id, where
+    /// `names` knows the name.
+    pub fn named(&self, names: &Names) -> Self {
+        self.fold(&mut |node, children| {
+            let test = match &node.selector {
+                Selector::Filter { field, test } => Some(test.expr(field)),
+                Selector::Where { expr } => Some(expr.clone()),
+                _ => None,
+            };
+            let named = test.map(|expr| (expr.named(names), expr));
+            match named {
+                Some((named, expr)) if named != expr => {
+                    node.rebuilt(Selector::Where { expr: named })
+                }
+                _ => node.rebuilt(node.selector.with_children_ref(children)),
+            }
+        })
+    }
+
     /// Use the named value's colour for membership nodes when available.
     pub fn recolored(&self, color: &impl Fn(&str, u32) -> Option<Rgb>) -> Self {
         self.fold(&mut |node, children| {
@@ -480,35 +541,6 @@ impl Selector {
         indexes
     }
 
-    pub fn row_local(&self) -> bool {
-        match self {
-            Self::Everything
-            | Self::Locations { .. }
-            | Self::Manual { .. }
-            | Self::Validation { .. }
-            | Self::Reviewed { .. }
-            | Self::Polygon { .. }
-            | Self::Filter { .. }
-            | Self::Where { .. } => true,
-            Self::Intersection { .. }
-            | Self::Union { .. }
-            | Self::Invert { .. }
-            | Self::Nearby { .. }
-            | Self::Ranked { k: None, .. } => self
-                .children()
-                .iter()
-                .all(|child| child.selector.row_local()),
-            Self::Selected
-            | Self::Uncommitted
-            | Self::Duplicates { .. }
-            | Self::Ranked { k: Some(_), .. }
-            | Self::Sample { .. }
-            | Self::Spaced { .. }
-            | Self::EvenlySpaced { .. }
-            | Self::Nearest { .. } => false,
-        }
-    }
-
     /// The field and value of a list-membership test, if this is one.
     pub fn member_test(&self) -> Option<(&str, u32)> {
         match self {
@@ -589,6 +621,8 @@ pub struct LocView<'a> {
     selected: Option<&'a IdSet<Location>>,
     /// The store's spatial index, when built: the candidates a distance node tests.
     spatial: Option<&'a SpatialIndex>,
+    /// What an expression's names mean on this map.
+    names: Names<'a>,
 }
 
 /// One alive location yielded by [`Scope::rows`]. Provides uniform field
@@ -710,12 +744,10 @@ impl<'a, 'v> RowRef<'a, 'v> {
     }
 }
 
-/// A selector compiled to a test of one row. A selector that depends on other rows holds
-/// for none.
+/// A selector compiled to a test of one row.
 pub(crate) enum RowTest<'s> {
     Everything,
     Listed(&'s [Id<Location>]),
-    Uncommitted,
     Polygon(&'s PolygonGeometry),
     Holds(Expr),
     All(Vec<RowTest<'s>>),
@@ -729,7 +761,6 @@ impl RowTest<'_> {
         match self {
             RowTest::Everything => true,
             RowTest::Listed(ids) => ids.contains(&row.id()),
-            RowTest::Uncommitted => matches!(row.inner, RowInner::Loc(_)),
             RowTest::Polygon(polygon) => point_in_geometry(row.lng(), row.lat(), polygon),
             RowTest::Holds(expr) => expr.holds(row),
             RowTest::All(tests) => tests.iter().all(|test| test.holds(row)),
@@ -741,41 +772,49 @@ impl RowTest<'_> {
 }
 
 impl Selector {
-    pub(crate) fn row_test(&self) -> RowTest<'_> {
-        fn of(child: &Selection) -> RowTest<'_> {
-            child.selector.row_test()
+    /// This selector as a test of one row, its expressions read through `names`. `None`
+    /// when it depends on other rows.
+    pub(crate) fn row_test(&self, names: &Names) -> Option<RowTest<'_>> {
+        fn pool<'s>(child: &'s Option<Box<Selection>>, names: &Names) -> Option<RowTest<'s>> {
+            match child {
+                Some(child) => child.selector.row_test(names),
+                None => Some(RowTest::Everything),
+            }
         }
-        fn pool(child: &Option<Box<Selection>>) -> RowTest<'_> {
-            child.as_deref().map_or(RowTest::Everything, of)
+        fn tests<'s>(selections: &'s [Selection], names: &Names) -> Option<Vec<RowTest<'s>>> {
+            selections
+                .iter()
+                .map(|child| child.selector.row_test(names))
+                .collect()
         }
-        match self {
+        Some(match self {
             Selector::Everything => RowTest::Everything,
             Selector::Locations { locations, .. }
             | Selector::Manual { locations }
             | Selector::Validation { locations, .. }
             | Selector::Reviewed { locations, .. } => RowTest::Listed(locations),
-            Selector::Uncommitted => RowTest::Uncommitted,
             Selector::Polygon { polygon } => RowTest::Polygon(polygon),
-            Selector::Filter { field, test } => RowTest::Holds(test.expr(field)),
-            Selector::Where { expr } => RowTest::Holds(expr.clone()),
-            Selector::Intersection { selections } if !selections.is_empty() => {
-                RowTest::All(selections.iter().map(of).collect())
+            Selector::Filter { field, test } => RowTest::Holds(test.expr(field).bind(names)),
+            Selector::Where { expr } => RowTest::Holds(expr.bind(names)),
+            Selector::Intersection { selections } if selections.is_empty() => {
+                RowTest::Any(Vec::new())
             }
-            Selector::Union { selections } => RowTest::Any(selections.iter().map(of).collect()),
+            Selector::Intersection { selections } => RowTest::All(tests(selections, names)?),
+            Selector::Union { selections } => RowTest::Any(tests(selections, names)?),
             Selector::Invert { selections } => match selections.first() {
-                Some(child) => RowTest::Not(Box::new(of(child))),
+                Some(child) => RowTest::Not(Box::new(child.selector.row_test(names)?)),
                 None => RowTest::Everything,
             },
             Selector::Ranked {
                 selection, k: None, ..
-            } => pool(selection),
+            } => pool(selection, names)?,
             Selector::Nearby {
                 selection,
                 lat,
                 lng,
                 radius_m,
             } => RowTest::All(vec![
-                pool(selection),
+                pool(selection, names)?,
                 RowTest::Within(
                     DistanceTo {
                         lat: *lat,
@@ -784,8 +823,15 @@ impl Selector {
                     *radius_m,
                 ),
             ]),
-            _ => RowTest::Any(Vec::new()),
-        }
+            Selector::Selected
+            | Selector::Uncommitted
+            | Selector::Duplicates { .. }
+            | Selector::Ranked { k: Some(_), .. }
+            | Selector::Sample { .. }
+            | Selector::Spaced { .. }
+            | Selector::EvenlySpaced { .. }
+            | Selector::Nearest { .. } => return None,
+        })
     }
 }
 
@@ -864,6 +910,7 @@ impl<'a> LocView<'a> {
         patches: &'a HashMap<Id<Location>, Location>,
         adds: &'a [Location],
         selected: Option<&'a IdSet<Location>>,
+        names: Names<'a>,
     ) -> Self {
         Self {
             dead,
@@ -873,6 +920,7 @@ impl<'a> LocView<'a> {
             field_indexes: None,
             selected,
             spatial: None,
+            names,
         }
     }
 
@@ -1113,10 +1161,8 @@ impl<'v, 'a> Scope<'v, 'a> {
     /// page, not the map. Duplicates and top-k depend on rows outside the scope, so they
     /// resolve over the whole map and are clipped to it.
     fn resolve(&self, selector: &Selector) -> IdSet<Location> {
-        let tested = || {
-            let test = selector.row_test();
-            self.keep(|row| test.holds(row))
-        };
+        let names = &self.view.names;
+        let holding = |expr: Expr| self.keep(|row| expr.holds(row));
         match selector {
             Selector::Everything => self.ids(),
             Selector::Selected => match self.view.selected {
@@ -1150,11 +1196,21 @@ impl<'v, 'a> Scope<'v, 'a> {
                 let ids: IdSet<Location> = locations.iter().copied().collect();
                 self.within(&ids).ids()
             }
-            Selector::Filter { field, test } => self.indexed(field, test).unwrap_or_else(tested),
-            Selector::Where { expr } => FilterOp::spelling(expr)
-                .and_then(|(field, test)| self.indexed(&field, &test))
-                .unwrap_or_else(tested),
-            Selector::Uncommitted => tested(),
+            Selector::Filter { field, test } => {
+                let expr = test.expr(field);
+                let bound = expr.bind(names);
+                let indexed = (bound == expr).then(|| self.indexed(field, test)).flatten();
+                indexed.unwrap_or_else(|| holding(bound))
+            }
+            Selector::Where { expr } => {
+                let bound = expr.bind(names);
+                let indexed = (bound == *expr)
+                    .then(|| FilterOp::spelling(expr))
+                    .flatten()
+                    .and_then(|(field, test)| self.indexed(&field, &test));
+                indexed.unwrap_or_else(|| holding(bound))
+            }
+            Selector::Uncommitted => self.keep(|row| matches!(row.inner, RowInner::Loc(_))),
             Selector::Polygon { polygon } => match geometry_bbox(polygon) {
                 None => IdSet::new(),
                 Some(bb) => {
@@ -1177,13 +1233,9 @@ impl<'v, 'a> Scope<'v, 'a> {
                     return self.clip(pool.ids());
                 };
                 self.clip(
-                    pool.rank_by(
-                        |row| expr.number(row),
-                        Some(*k as usize),
-                        Order::ascending(*ascending),
-                    )
-                    .into_iter()
-                    .collect(),
+                    pool.ranked(expr, Some(*k as usize), Order::ascending(*ascending))
+                        .into_iter()
+                        .collect(),
                 )
             }
             Selector::Sample { selection, n } => self.clip(
@@ -1265,11 +1317,11 @@ impl<'v, 'a> Scope<'v, 'a> {
         out
     }
 
-    /// This scope's ids sorted by `score` in `order`, unscored rows last and ties in scope order,
-    /// cut to the first `take`.
+    /// This scope's ids sorted by `score` in `order` within numbers and within text, numbers
+    /// before text, unscored rows last and ties in scope order, cut to the first `take`.
     pub fn rank_by(
         &self,
-        score: impl Fn(&RowRef) -> Option<f64>,
+        score: impl Fn(&RowRef) -> Option<Rating>,
         take: Option<usize>,
         order: Order,
     ) -> Vec<Id<Location>> {
@@ -1279,12 +1331,13 @@ impl<'v, 'a> Scope<'v, 'a> {
             .enumerate()
             .map(|(place, row)| (row.id(), score(&row), place))
             .collect();
-        let better = |a: &(Id<Location>, Option<f64>, usize),
-                      b: &(Id<Location>, Option<f64>, usize)| {
-            let by_score = match (a.1, b.1) {
+        let better = |a: &(Id<Location>, Option<Rating>, usize),
+                      b: &(Id<Location>, Option<Rating>, usize)| {
+            let by_score = match (&a.1, &b.1) {
+                (Some(a), Some(b)) if a.is_text() != b.is_text() => a.cmp(b),
                 (Some(a), Some(b)) => match order {
-                    Order::Ascending => a.total_cmp(&b),
-                    Order::Descending => b.total_cmp(&a),
+                    Order::Ascending => a.cmp(b),
+                    Order::Descending => b.cmp(a),
                 },
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
@@ -1303,6 +1356,17 @@ impl<'v, 'a> Scope<'v, 'a> {
         }
         scored.sort_by(better);
         scored.into_iter().map(|(id, _, _)| id).collect()
+    }
+
+    /// This scope's ids ranked by `expr` in `order`, cut to the first `take`.
+    pub fn ranked(&self, expr: &Expr, take: Option<usize>, order: Order) -> Vec<Id<Location>> {
+        let expr = expr.bind(&self.view.names);
+        self.rank_by(|row| expr.rating(row), take, order)
+    }
+
+    /// What expressions mean on the map this scope reads.
+    pub fn names(&self) -> &Names<'a> {
+        &self.view.names
     }
 
     /// `n` distinct ids in scope drawn uniformly at random. Partial Fisher-Yates, so drawing

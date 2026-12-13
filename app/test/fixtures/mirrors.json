@@ -59,18 +59,6 @@
 			["true", "`true`"],
 			["1e21", "`1e21`"],
 			["", "``"]
-		],
-		"literals": [
-			["abc", "\"abc\""],
-			["say \"hi\"", "\"say \\\"hi\\\"\""],
-			["back\\slash", "\"back\\\\slash\""],
-			["`tick`", "\"`tick`\""],
-			[5, "5"],
-			[-2.5, "-2.5"],
-			[1e21, "1e+21"],
-			[true, "true"],
-			[false, "false"],
-			[null, "null"]
 		]
 	}
 }

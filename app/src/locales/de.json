@@ -249,7 +249,6 @@
 	"Conflicts resolved": "Konflikte gelöst",
 	"Connection": "Verbindung",
 	"Constant on screen": "Konstant am Bildschirm",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "Konstante oder Ausdruck über Felder (z. B. sunAzimuth, drivingDirection, lat).",
 	"Contains": "Enthält",
 	"Context menu": "Kontextmenü",
 	"Cool-Warm": "Kalt-Warm",
@@ -1199,7 +1198,6 @@
 	"Score": "Score",
 	"Score:": "Punktzahl:",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "Bewertet jedes Duplikat; das mit der höchsten Punktzahl bleibt beim Zusammenführen oder Bereinigen erhalten. Beim Zusammenführen bleiben ohnehin alle Tags erhalten, und bei Gleichstand gewinnt der älteste Standort.",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "Bewertet jeden Standort; ein Prüfdurchgang geht sie mit der höchsten Punktzahl zuerst durch. Leer prüft sie in der Reihenfolge, in der die Auswahl aufgelöst wurde.",
 	"Scoring": "Bewertung",
 	"Scratch map": "Notizkarte",
 	"Screenshot button": "Screenshot-Button",
@@ -1804,5 +1802,10 @@
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} von {total} ausgewählt ({locations} Standorte)",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} ist der projizierte Wert, {field} die Feldbezeichnung. Ein / erzeugt einen Ordner.",
-	"{name}() takes a field name": "{name}() erwartet einen Feldnamen"
+	"{name}() takes a field name": "{name}() erwartet einen Feldnamen",
+	"Compute the value with an expression": "Wert mit einem Ausdruck berechnen",
+	"Expression...": "Ausdruck...",
+	"No field is named \"{name}\"": "Kein Feld heißt „{name}“",
+	"Count range": "Anzahlbereich",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "Bewertet jeden Ort; die Prüfung geht sie vom höchsten Wert an durch, mit asc(score) vom niedrigsten. Leer werden sie in der Reihenfolge der Auswahl geprüft."
 }

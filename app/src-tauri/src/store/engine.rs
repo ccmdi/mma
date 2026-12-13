@@ -184,6 +184,8 @@ pub struct Store {
     pub(crate) selections: SelectionState,
     /// Each interned field's value records.
     pub(crate) records: HashMap<String, Tracked<HashMap<Id<ValueRecord>, ValueRecord>>>,
+    /// Field definitions the window's plugins declare, read only to bind an expression.
+    pub(crate) plugin_fields: HashMap<String, maps::FieldDef>,
     /// Lazy per-field indexes of live rows, maintained on mutation.
     /// Per-value counts come from index membership.
     field_indexes: selections::FieldIndexes,
@@ -251,6 +253,7 @@ impl Store {
             },
             selections: SelectionState::default(),
             records: HashMap::new(),
+            plugin_fields: HashMap::new(),
             field_indexes: selections::FieldIndexes::default(),
             steps: Timelines::default(),
             bounds: Ensured::default(),
@@ -269,6 +272,11 @@ impl Store {
     /// Every field this map's rows can hold, built-in or the map's own.
     pub(crate) fn registry(&self) -> selections::FieldRegistry<'_> {
         selections::FieldRegistry::new(&self.field_defs)
+    }
+
+    /// What an expression's names mean on this map.
+    pub(crate) fn names(&self) -> selections::Names<'_> {
+        selections::Names::new(self.registry(), &self.plugin_fields, &self.records)
     }
 
     /// Increment the store version counter. JS uses this to detect stale responses.
@@ -384,7 +392,11 @@ impl Store {
         let list_only = matches!(&finished, Finished::Entry(entry)
             if entry.locations.is_empty() && !entry.selections.is_empty());
         let (entry, resolve_all) = match &finished {
-            Finished::Entry(entry) => (&**entry, !entry.selections.is_empty()),
+            Finished::Entry(entry) => {
+                let renamed = entry.records.values().any(|records| !records.is_empty())
+                    || !entry.defs.is_empty();
+                (&**entry, !entry.selections.is_empty() || renamed)
+            }
             Finished::Base => (&empty, true),
         };
         let t0 = Instant::now();
@@ -426,7 +438,12 @@ impl Store {
                 self.resolve_selection_membership();
                 None
             } else {
-                Some(self.selections.update(changes))
+                let names = selections::Names::new(
+                    selections::FieldRegistry::new(&self.field_defs),
+                    &self.plugin_fields,
+                    &self.records,
+                );
+                Some(self.selections.update(changes, &names))
             }
         } else {
             None

@@ -1,7 +1,6 @@
 //! Shared fixtures for the `*.test.rs` modules.
 
-use crate::selections::field_expr::Expr;
-use crate::selections::{FilterOp, LocView, Order, RowRef, Scope, Selector};
+use crate::selections::{LocView, Names};
 use crate::store::arrow;
 use crate::store::engine::{
     ChangeEvent, EditResult, Entry, Finished, Holder, Intent, Reached, Recording, Store, Target,
@@ -9,7 +8,7 @@ use crate::store::engine::{
 };
 use crate::store::id_set::IdSet;
 use crate::store::maps::MapMeta;
-use crate::types::{AppResult, Location, RawExtra};
+use crate::types::{AppResult, Location};
 use arrow_array::RecordBatch;
 use arrow_ipc::reader::read_footer_length;
 use arrow_ipc::{root_as_footer, root_as_message, CompressionType};
@@ -151,39 +150,8 @@ impl Fx {
             &self.patches,
             &self.adds,
             self.selected.as_ref(),
+            Names::builtins(),
         )
-    }
-}
-
-/// Whether a field holding `value` passes `test`.
-pub(crate) fn compare_filter(value: &serde_json::Value, test: &FilterOp) -> bool {
-    let row = Location {
-        extra: RawExtra::from_string(serde_json::json!({ "value": value }).to_string()),
-        ..Default::default()
-    };
-    test.expr("value").holds(&RowRef::from_loc(&row))
-}
-
-/// Whether a row passes a selector's row test.
-pub(crate) trait Matches {
-    fn matches(&self, selector: &Selector) -> bool;
-}
-
-impl Matches for RowRef<'_, '_> {
-    fn matches(&self, selector: &Selector) -> bool {
-        selector.row_test().holds(self)
-    }
-}
-
-/// A scope's ids ranked by a stored ranking's text.
-pub(crate) trait RankedByText {
-    fn ranked(&self, expr: &str, take: Option<usize>, ascending: bool) -> Vec<Id<Location>>;
-}
-
-impl RankedByText for Scope<'_, '_> {
-    fn ranked(&self, expr: &str, take: Option<usize>, ascending: bool) -> Vec<Id<Location>> {
-        let expr = Expr::from(expr);
-        self.rank_by(|row| expr.number(row), take, Order::ascending(ascending))
     }
 }
 

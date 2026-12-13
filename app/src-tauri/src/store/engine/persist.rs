@@ -1,6 +1,7 @@
 //! Persist an open map's locations, metadata, and edit history.
 
 use super::*;
+use crate::selections::saved;
 use crate::store::maps::MapMeta;
 use crate::store::{arrow, storage};
 use crate::types::{AppError, AppResult, ErrCode, Location};
@@ -565,6 +566,20 @@ pub(crate) fn load_edit_history(
     Ok(StepStacks::on_disk(rows))
 }
 
+/// Every selector stored under `rows`, read as [`saved::modernize`] reads a saved one.
+fn modernize_selectors(rows: &mut serde_json::Value) {
+    match rows {
+        serde_json::Value::Object(row) => {
+            if let Some(selector) = row.get_mut("selector") {
+                *selector = saved::modernize(selector.take());
+            }
+            row.values_mut().for_each(modernize_selectors);
+        }
+        serde_json::Value::Array(rows) => rows.iter_mut().for_each(modernize_selectors),
+        _ => {}
+    }
+}
+
 /// One stored step.
 pub(crate) fn load_edit(
     conn: &Connection,
@@ -598,6 +613,9 @@ pub(crate) fn load_edit(
         {
             maps::modernize_aliases(settings);
         }
+    }
+    if let Some(selections) = parts.get_mut("selections") {
+        modernize_selectors(selections);
     }
     Ok(Entry {
         locations: Change::from_sides(created, removed),

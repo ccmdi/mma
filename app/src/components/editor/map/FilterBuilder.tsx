@@ -24,6 +24,13 @@ import { DatePicker, type DateFlagProps } from "@/components/primitives/DatePick
 import { Icon } from "@/components/primitives/Icon";
 import { Button } from "@/components/primitives/Button";
 import { TextInput } from "@/components/primitives/TextInput";
+import {
+	SubjectPicker,
+	subjectReady,
+	useSubjectProblem,
+	type Subject,
+} from "@/components/editor/map/SubjectPicker";
+import type { Selector } from "@/types";
 import { mdiArrowRight, mdiArrowLeft } from "@mdi/js";
 import { t, msg } from "@/lib/i18n";
 
@@ -52,18 +59,7 @@ const ARRAY_OP_LABELS: Partial<Record<FilterOpKind, string>> = {
 	lte: msg("length <="),
 	between: msg("length between"),
 };
-const filterBuilderState = new Map<
-	string,
-	{
-		field: string;
-		op: FilterOpKind;
-		value: string;
-		value2: string;
-		anyYear?: boolean;
-		anyTime?: boolean;
-		tzLocal?: boolean;
-	}
->();
+const filterBuilderState = new Map<string, FilterFormSeed>();
 
 function opsForType(type: string | undefined): FilterOpKind[] {
 	if (type === "enum" || type === "boolean") return EQUALITY_OPS;
@@ -225,7 +221,7 @@ function FilterValueInput({
 	);
 }
 
-type FilterFormSeed = {
+type FieldTestSeed = {
 	field: string;
 	op: FilterOpKind;
 	value: string;
@@ -234,6 +230,12 @@ type FilterFormSeed = {
 	anyTime?: boolean;
 	tzLocal?: boolean;
 };
+
+/** What the form opens on: a field test's pieces, or an expression. */
+type FilterFormSeed = FieldTestSeed | { expr: string };
+
+/** What the form submits: one field test, or the expression typed in its place. */
+type FormSelector = Extract<Selector, { type: "Filter" | "Where" }>;
 
 /** The predicate the form's flat pieces spell: the kind, its operand(s), the clock frame. */
 export function filterTest(
@@ -267,7 +269,7 @@ export function filterTest(
 /** Reverse of filterTest: turn a stored Filter selection back into editable form state. */
 export function filterPropsToSeed(
 	p: Extract<Selection["selector"], { type: "Filter" }>,
-): FilterFormSeed {
+): FieldTestSeed {
 	const test = p.test;
 	let op: FilterOpKind = test.op;
 	let anyYear = false;
@@ -291,8 +293,9 @@ export function filterPropsToSeed(
 	};
 }
 
-/** Shared field/op/value editor. `onSubmit` receives parsed pieces; create mode persists
- *  draft state under `persistKey`, edit mode seeds from `initial` and shows Cancel. */
+/** Shared field/op/value editor, or an expression in their place. `onSubmit` receives the
+ *  selector; create mode persists draft state under `persistKey`, edit mode seeds from
+ *  `initial` and shows Cancel. */
 export function FilterForm({
 	initial,
 	persistKey,
@@ -303,12 +306,17 @@ export function FilterForm({
 	initial?: FilterFormSeed;
 	persistKey?: string;
 	submitLabel: string;
-	onSubmit: (field: string, test: FilterOp) => void;
+	onSubmit: (selector: FormSelector) => void;
 	onClose?: () => void;
 }) {
 	const fields = usePickableFields();
-	const saved = initial ?? (persistKey ? filterBuilderState.get(persistKey) : undefined);
-	const [field, setField] = useState(() => saved?.field || fields[0]?.key || "");
+	const seed = initial ?? (persistKey ? filterBuilderState.get(persistKey) : undefined);
+	const saved = seed && "field" in seed ? seed : undefined;
+	const [subject, setSubject] = useState<Subject>(() =>
+		seed && "expr" in seed ? seed : { field: saved?.field || fields[0]?.key || "" },
+	);
+	const problem = useSubjectProblem(subject);
+	const field = "field" in subject ? subject.field : "";
 	const [op, setOp] = useState<FilterOpKind>(() => {
 		const initial = saved?.op ?? "eq";
 		const ops = opsForType(
@@ -333,15 +341,20 @@ export function FilterForm({
 	const isExactDate = fieldEntry?.def.type === "date";
 	const availableOps = opsForType(fieldEntry?.def.type);
 	const isBetween = op === "between" || op === "between_anyyear" || op === "between_anytime";
+	const circular = fieldEntry?.def.comparison?.type === "circular";
 
 	useEffect(() => {
 		if (persistKey)
-			filterBuilderState.set(persistKey, { field, op, value, value2, anyYear, anyTime, tzLocal });
-	}, [persistKey, field, op, value, value2, anyYear, anyTime, tzLocal]);
+			filterBuilderState.set(
+				persistKey,
+				"expr" in subject ? subject : { field, op, value, value2, anyYear, anyTime, tzLocal },
+			);
+	}, [persistKey, subject, field, op, value, value2, anyYear, anyTime, tzLocal]);
 
-	const handleFieldChange = (key: string) => {
-		setField(key);
-		const entry = fields.find((f) => f.key === key);
+	const handleSubjectChange = (next: Subject) => {
+		setSubject(next);
+		if ("expr" in next) return;
+		const entry = fields.find((f) => f.key === next.field);
 		const ops = opsForType(entry?.def.type);
 		const newOp = ops.includes(op) ? op : ops[0];
 		if (newOp !== op) setOp(newOp);
@@ -439,7 +452,7 @@ export function FilterForm({
 		}
 	};
 
-	const needsValue = op !== "has" && op !== "nothas";
+	const needsValue = "field" in subject && op !== "has" && op !== "nothas";
 	const toMonthDay = (v: string): string => {
 		if (!v) return "";
 		if (/^\d{2}-\d{2}$/.test(v)) return v;
@@ -454,11 +467,19 @@ export function FilterForm({
 		return v;
 	};
 	const handleAdd = () => {
-		if (!field) return;
+		if (!subjectReady(subject, problem)) return;
+		if ("expr" in subject) {
+			onSubmit({ type: "Where", expr: subject.expr });
+			onClose?.();
+			return;
+		}
+		const submit = (test: FilterOp) => {
+			onSubmit({ type: "Filter", field, test });
+			onClose?.();
+		};
 		if (needsValue && !value) return;
 		if (isBool) {
-			onSubmit(field, filterTest(op, needsValue ? value === "true" : null, undefined, false));
-			onClose?.();
+			submit(filterTest(op, needsValue ? value === "true" : null, undefined, false));
 			return;
 		}
 		let finalOp: FilterOpKind = op;
@@ -481,6 +502,7 @@ export function FilterForm({
 			!anyYear &&
 			!anyTime &&
 			isNumeric &&
+			!circular &&
 			parsed != null &&
 			parsed2 != null &&
 			Number(parsed) > Number(parsed2)
@@ -497,8 +519,7 @@ export function FilterForm({
 				parsed = pickPeriodEnd(parsed, grain(parsed), tzLocal);
 			}
 		}
-		onSubmit(field, filterTest(finalOp, parsed, parsed2, isExactDate && tzLocal));
-		onClose?.();
+		submit(filterTest(finalOp, parsed, parsed2, isExactDate && tzLocal));
 	};
 
 	const showAnyYear = isBetween && isDateLike;
@@ -522,21 +543,21 @@ export function FilterForm({
 			}}
 		>
 			<label>{t("Filter by metadata:")}</label>
-			<NSelect value={field} onChange={(e) => handleFieldChange(e.target.value)}>
-				{fields.length === 0 && <option value="">{t("No metadata yet")}</option>}
-				{fields.map((f) => (
-					<option key={f.key} value={f.key}>
-						{f.label}
-					</option>
-				))}
-			</NSelect>
-			<NSelect value={op} onChange={(e) => handleOpChange(e.target.value as FilterOpKind)}>
-				{availableOps.map((o) => (
-					<option key={o} value={o}>
-						{t((fieldEntry?.def.type === "array" && ARRAY_OP_LABELS[o]) || OP_LABELS[o])}
-					</option>
-				))}
-			</NSelect>
+			<SubjectPicker
+				fields={fields}
+				subject={subject}
+				onChange={handleSubjectChange}
+				problem={problem}
+			/>
+			{"field" in subject && (
+				<NSelect value={op} onChange={(e) => handleOpChange(e.target.value as FilterOpKind)}>
+					{availableOps.map((o) => (
+						<option key={o} value={o}>
+							{t((fieldEntry?.def.type === "array" && ARRAY_OP_LABELS[o]) || OP_LABELS[o])}
+						</option>
+					))}
+				</NSelect>
+			)}
 			{needsValue && (
 				<FilterValueInput
 					fieldEntry={fieldEntry}
@@ -575,7 +596,7 @@ export function FilterForm({
 					</button>
 				</span>
 			)}
-			{isBetween && (
+			{needsValue && isBetween && (
 				<FilterValueInput
 					fieldEntry={fieldEntry}
 					op={op}
@@ -598,15 +619,16 @@ export function FilterBuilder({ mapId }: { mapId: string }) {
 		<FilterForm
 			persistKey={mapId}
 			submitLabel={t("Add filter")}
-			onSubmit={(field, test) => {
-				void Edit.selections(addSelection({ type: "Filter", field, test }));
-				const type = getFieldDef(field)?.type;
+			onSubmit={(selector) => {
+				void Edit.selections(addSelection(selector));
+				if (selector.type !== "Filter") return;
+				const type = getFieldDef(selector.field)?.type;
 				if (type)
 					void countMissingTimezone(
 						{ type: "Everything" },
-						field,
+						selector.field,
 						type,
-						filterIsLocalTime(test),
+						filterIsLocalTime(selector.test),
 					).then((n) => {
 						if (n > 0) toast(missingTimezoneMessage(n), 6000);
 					});

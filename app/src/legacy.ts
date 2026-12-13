@@ -1,4 +1,5 @@
 // Compatibility bindings for shipped plugin calls.
+import { fieldExpr } from "@/store/expr";
 import { Store } from "@/store/store";
 import { Maps } from "@/store/maps";
 import { Field } from "@/store/field";
@@ -178,7 +179,7 @@ export function fieldValues(selector: Selector, field: string): Promise<string[]
 	return query(selector).values(field);
 }
 
-/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", fields: [field], key })`. @api @unstable */
+/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", by: [MMA.fieldExpr(field)], key })`. @api @unstable */
 export async function countBy(selector: Selector, field: string, key: KeySpec): Promise<CountBy> {
 	const [counted] = await query(selector).countBy([field], key);
 	return counted;
@@ -194,7 +195,7 @@ export function fetchColumns(selector: Selector, fields: string[]): Promise<unkn
 	return query(selector).columns(fields);
 }
 
-/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", field, key })`. @api @unstable */
+/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", by: MMA.fieldExpr(field), key })`. @api @unstable */
 export function partition(
 	field: string,
 	key: KeySpec,
@@ -250,7 +251,7 @@ export function query(selector: Selector, target: Target = { kind: "map" }) {
 			Query.read(selector, { kind: "values", field }, target),
 		/** Group each field by a derived key and count, one result per field. */
 		countBy: async (fields: string[], key: KeySpec): Promise<CountBy[]> =>
-			Query.read(selector, { kind: "countBy", fields, key }, target),
+			Query.read(selector, { kind: "countBy", by: fields.map(fieldExpr), key }, target),
 		/** How many locations hold a value for each field, key-sorted. */
 		coverage: async (): Promise<[string, number][]> =>
 			Query.read(selector, { kind: "coverage" }, target),
@@ -259,7 +260,11 @@ export function query(selector: Selector, target: Target = { kind: "map" }) {
 			Query.read(selector, { kind: "columns", fields }, target),
 		/** Group by a derived key; bins use bound order and other keys sort naturally. */
 		partition: async (field: string, key: KeySpec): Promise<PartitionBucket[]> => {
-			const groups = await Query.read(selector, { kind: "groupBy", field, key }, target);
+			const groups = await Query.read(
+				selector,
+				{ kind: "groupBy", by: fieldExpr(field), key },
+				target,
+			);
 			if (key.kind !== "numericBin") groups.sort((a, b) => compareNatural(a.key, b.key));
 			return groups;
 		},

@@ -8,6 +8,7 @@ import { act } from "react";
 // into the map. Nothing mounted this tab, so none of that was covered.
 const h = vi.hoisted(() => ({ locationCount: 0 }));
 
+vi.mock("@/lib/commands", async () => (await import("./fixtures/mocks")).cmdProxy({}));
 vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock());
 vi.mock("@/store/store", () => ({
 	Store: {

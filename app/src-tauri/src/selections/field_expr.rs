@@ -8,11 +8,14 @@
 //! Numbers compare as numbers, numeric text as its number, other values by their text,
 //! and a list by its length except under `contains`. Where a number is wanted a truth
 //! reads as 1 or 0, an unknown one as 0, and a list as its length.
+//!
+//! Text says what to test; [`Expr::bind`] says what it means on one map, once per use: a
+//! range over a field declared circular wraps at its period, and text tested for in a
+//! field of interned values is the value of that name.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt::{self, Display, Formatter};
-use std::iter;
 use std::ops::Not;
 use std::str::FromStr;
 
@@ -20,8 +23,9 @@ use mma_algebra::number_value;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{as_f64, order, tree, val_eq, FilterOp, RowRef};
-use crate::types::AppError;
+use super::{as_f64, order, tree, val_eq, FilterOp, Names, Order, Rating, RowRef};
+use crate::store::engine::{StoreState, WindowLabel};
+use crate::types::{wire_str_enum, AppError, AppResult};
 use crate::util::{tz_offset_seconds, unix_to_hour_min, unix_to_month_day};
 
 /// A syntax or argument error in an expression.
@@ -165,12 +169,14 @@ pub enum Op {
     MonthDay,
     /// A timestamp as `HH:MM`, its date dropped; a range over it wraps midnight.
     TimeOfDay,
+    /// How many members a list holds, or how many characters a text.
+    Len,
 }
 
 impl Op {
     /// Every operator by its spelling. Two-character symbols come first so `>=` never
     /// tokenizes as `>` followed by a stray `=`.
-    const ALL: [(Op, &'static str, Form); 26] = [
+    const ALL: [(Op, &'static str, Form); 27] = [
         (Op::Or, "||", Form::Infix(1)),
         (Op::And, "&&", Form::Infix(2)),
         (Op::Eq, "==", Form::Infix(3)),
@@ -197,6 +203,7 @@ impl Op {
         (Op::Floor, "floor", Form::Call(1)),
         (Op::MonthDay, "monthDay", Form::Call(1)),
         (Op::TimeOfDay, "timeOfDay", Form::Call(1)),
+        (Op::Len, "len", Form::Call(1)),
     ];
 
     /// This operator over `args`.
@@ -243,6 +250,18 @@ impl Op {
         if self == Op::Has {
             return Some(subject.is_some());
         }
+        if let (Op::Between, Some(period)) = (self, args.get(3)) {
+            let [at, from, to, period] =
+                [&args[0], &args[1], &args[2], period].map(|arg| arg.numeric(row));
+            let (at, from, to, period) = (at?, from?, to?, period?);
+            if 0.0 <= from && from <= to && to <= period {
+                return Some(from <= at && at <= to);
+            }
+            let arc = to - from;
+            return Some(
+                arc.abs() >= period || (at - from).rem_euclid(period) <= arc.rem_euclid(period),
+            );
+        }
         let subject = subject?;
         let first = args.get(1)?.operand(row)?;
         let length;
@@ -254,7 +273,9 @@ impl Op {
                 length = Value::from(members.len() as f64);
                 &length
             }
-            None if self == Op::Contains => return None,
+            None if self == Op::Contains => {
+                return Some(subject.as_str()?.contains(first.as_str()?));
+            }
             None => &*subject,
         };
         let against = |bound: &Value| order(subject, bound);
@@ -351,17 +372,73 @@ impl Expr {
         })
     }
 
-    /// This expression with every field read through `field` instead.
-    pub fn with_fields(&self, field: &mut impl FnMut(&FieldRef) -> FieldRef) -> Expr {
+    /// This expression with each part `rewrite` answers for replaced by its answer.
+    fn rewritten(&self, rewrite: &mut impl FnMut(&Expr) -> Option<Expr>) -> Expr {
+        if let Some(replaced) = rewrite(self) {
+            return replaced;
+        }
         match self {
-            Expr::Lit(value) => Expr::Lit(value.clone()),
-            Expr::Field(read) => Expr::Field(field(read)),
-            Expr::Neg(arg) => Expr::Neg(Box::new(arg.with_fields(field))),
-            Expr::Not(arg) => Expr::Not(Box::new(arg.with_fields(field))),
+            Expr::Lit(_) | Expr::Field(_) => self.clone(),
+            Expr::Neg(arg) => Expr::Neg(Box::new(arg.rewritten(rewrite))),
+            Expr::Not(arg) => Expr::Not(Box::new(arg.rewritten(rewrite))),
             Expr::Op(op, args) => {
-                Expr::Op(*op, args.iter().map(|arg| arg.with_fields(field)).collect())
+                Expr::Op(*op, args.iter().map(|arg| arg.rewritten(rewrite)).collect())
             }
         }
+    }
+
+    /// This expression with every field read through `field` instead.
+    pub fn with_fields(&self, field: &mut impl FnMut(&FieldRef) -> FieldRef) -> Expr {
+        self.rewritten(&mut |part| match part {
+            Expr::Field(read) => Some(Expr::Field(field(read))),
+            _ => None,
+        })
+    }
+
+    /// The fields the expression reads.
+    pub fn fields(&self) -> Vec<&FieldRef> {
+        match self {
+            Expr::Lit(_) => Vec::new(),
+            Expr::Field(read) => vec![read],
+            Expr::Neg(arg) | Expr::Not(arg) => arg.fields(),
+            Expr::Op(_, args) => args.iter().flat_map(Expr::fields).collect(),
+        }
+    }
+
+    /// This expression as `names` reads it on one map.
+    pub fn bind(&self, names: &Names) -> Expr {
+        self.named(names).rewritten(&mut |part| match part {
+            Expr::Op(Op::Between, args) => match args.as_slice() {
+                [Expr::Field(field), _, _] if field.clock == Clock::Utc => {
+                    let period = Expr::lit(names.period(&field.key)?);
+                    Some(Op::Between.of(args.iter().cloned().chain([period])))
+                }
+                _ => None,
+            },
+            Expr::Op(Op::Contains, args) => match args.as_slice() {
+                [subject @ Expr::Field(field), Expr::Lit(Value::String(_))] => {
+                    names.value_named(&field.key, "")?;
+                    Some(Op::Contains.of([subject.clone(), Expr::Lit(Value::Null)]))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// This expression with each name of a value `names` knows, tested for in the field
+    /// that interns it, replaced by the value's id.
+    pub fn named(&self, names: &Names) -> Expr {
+        self.rewritten(&mut |part| match part {
+            Expr::Op(Op::Contains, args) => match args.as_slice() {
+                [subject @ Expr::Field(field), Expr::Lit(Value::String(name))] => {
+                    let id = names.value_named(&field.key, name)??;
+                    Some(Op::Contains.of([subject.clone(), Expr::lit(id)]))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
     }
 
     /// Whether the expression holds for `row`; an unknown answer does not.
@@ -373,6 +450,28 @@ impl Expr {
     /// number, or the result is not finite: that row is skipped.
     pub fn number(&self, row: &RowRef) -> Option<f64> {
         self.numeric(row).filter(|n| n.is_finite())
+    }
+
+    /// What the expression comes to for `row`: a test its truth, anything else the number,
+    /// text or list it reads or computes. `None` when the row cannot supply it or the test
+    /// is unknown.
+    pub fn value(&self, row: &RowRef) -> Option<Value> {
+        match self {
+            Expr::Op(Op::If, args) => self.taken(args, row)?.value(row),
+            Expr::Not(_) => self.truth(row).map(Value::Bool),
+            Expr::Op(op, _) if op.tests() || matches!(op, Op::And | Op::Or) => {
+                self.truth(row).map(Value::Bool)
+            }
+            other => other
+                .operand(row)
+                .map(Cow::into_owned)
+                .filter(|value| !value.is_null()),
+        }
+    }
+
+    /// What `row` ranks by under the expression.
+    pub fn rating(&self, row: &RowRef) -> Option<Rating> {
+        self.value(row).and_then(Rating::of)
     }
 
     fn truth(&self, row: &RowRef) -> Option<bool> {
@@ -412,14 +511,14 @@ impl Expr {
                 cycle.place(&value).map(|place| Cow::Owned(place.into()))
             }
             Expr::Op(Op::If, args) => self.taken(args, row)?.operand(row),
-            other => other.numeric(row).map(|n| Cow::Owned(Value::from(n))),
+            other => other.numeric(row).map(|n| Cow::Owned(number_value(n))),
         }
     }
 
     fn numeric(&self, row: &RowRef) -> Option<f64> {
         Some(match self {
             Expr::Lit(Value::Bool(b)) => flag(*b),
-            Expr::Lit(value) => value.as_f64()?,
+            Expr::Lit(value) => as_f64(value)?,
             Expr::Field(field) => match field.read(row)? {
                 Value::Bool(b) => flag(b),
                 Value::Array(items) => items.len() as f64,
@@ -431,6 +530,11 @@ impl Expr {
                 flag(self.holds(row))
             }
             Expr::Op(op, _) if op.cyclic() => return None,
+            Expr::Op(Op::Len, args) => match args.first()?.operand(row)?.as_ref() {
+                Value::Array(members) => members.len() as f64,
+                Value::String(text) => text.chars().count() as f64,
+                _ => return None,
+            },
             Expr::Op(Op::If, args) => self.taken(args, row)?.numeric(row)?,
             Expr::Op(op, args) => {
                 let values = args
@@ -452,49 +556,33 @@ impl Expr {
     }
 }
 
-/// Every stored filter operator by name, as the test it spells: negated, or over a cycle.
-const FILTER_OPS: [(&str, Op, bool, Option<Op>); 13] = [
-    ("has", Op::Has, false, None),
-    ("nothas", Op::Has, true, None),
-    ("eq", Op::Eq, false, None),
-    ("neq", Op::Neq, false, None),
-    ("contains", Op::Contains, false, None),
-    ("notcontains", Op::Contains, true, None),
-    ("gt", Op::Gt, false, None),
-    ("lt", Op::Lt, false, None),
-    ("gte", Op::Gte, false, None),
-    ("lte", Op::Lte, false, None),
-    ("between", Op::Between, false, None),
-    ("between_anyyear", Op::Between, false, Some(Op::MonthDay)),
-    ("between_anytime", Op::Between, false, Some(Op::TimeOfDay)),
-];
-
 impl FilterOp {
     /// The expression this test of `field` spells.
     pub fn expr(&self, field: &str) -> Expr {
-        let stored = serde_json::to_value(self).expect("a filter test is JSON");
-        let &(_, test, negated, cycle) = FILTER_OPS
-            .iter()
-            .find(|(name, ..)| stored["op"] == *name)
-            .expect("every filter operator is listed");
-        let clock = match stored["tzLocal"] {
-            Value::Bool(true) => Clock::Local,
-            _ => Clock::Utc,
+        let read = |local: bool| {
+            let clock = if local { Clock::Local } else { Clock::Utc };
+            Expr::field(field, clock)
         };
-        let field = Expr::field(field, clock);
-        let subject = match cycle {
-            Some(cycle) => cycle.of([field]),
-            None => field,
+        let lit = |value: &Value| Expr::lit(value.clone());
+        let on = |cycle: Op, local: bool, lo: &str, hi: &str| {
+            Op::Between.of([cycle.of([read(local)]), Expr::lit(lo), Expr::lit(hi)])
         };
-        let operands = ["value", "lo", "hi"]
-            .into_iter()
-            .filter_map(|name| stored.get(name))
-            .map(|operand| Expr::lit(operand.clone()));
-        let test = test.of(iter::once(subject).chain(operands));
-        if negated {
-            !test
-        } else {
-            test
+        match self {
+            FilterOp::Has => Op::Has.of([read(false)]),
+            FilterOp::Nothas => !Op::Has.of([read(false)]),
+            FilterOp::Eq { value } => Op::Eq.of([read(false), lit(value)]),
+            FilterOp::Neq { value } => Op::Neq.of([read(false), lit(value)]),
+            FilterOp::Contains { value } => Op::Contains.of([read(false), lit(value)]),
+            FilterOp::Notcontains { value } => !Op::Contains.of([read(false), lit(value)]),
+            FilterOp::Gt { value, tz_local } => Op::Gt.of([read(*tz_local), lit(value)]),
+            FilterOp::Lt { value, tz_local } => Op::Lt.of([read(*tz_local), lit(value)]),
+            FilterOp::Gte { value, tz_local } => Op::Gte.of([read(*tz_local), lit(value)]),
+            FilterOp::Lte { value, tz_local } => Op::Lte.of([read(*tz_local), lit(value)]),
+            FilterOp::Between { lo, hi, tz_local } => {
+                Op::Between.of([read(*tz_local), lit(lo), lit(hi)])
+            }
+            FilterOp::BetweenAnyyear { lo, hi, tz_local } => on(Op::MonthDay, *tz_local, lo, hi),
+            FilterOp::BetweenAnytime { lo, hi, tz_local } => on(Op::TimeOfDay, *tz_local, lo, hi),
         }
     }
 
@@ -517,25 +605,59 @@ impl FilterOp {
             },
             _ => return None,
         };
-        let (name, ..) = FILTER_OPS
+        let operands: Vec<&Value> = operands
             .iter()
-            .find(|(_, op, not, on)| (*op, *not, *on) == (*test, negated, cycle))?;
-        let operands = operands.iter().map(|operand| match operand {
-            Expr::Lit(value) => Some(value.clone()),
-            _ => None,
-        });
-        let mut stored = serde_json::Map::from_iter([("op".to_string(), (*name).into())]);
-        if field.clock == Clock::Local {
-            stored.insert("tzLocal".into(), true.into());
-        }
-        let names: &[&str] = match test {
-            Op::Between => &["lo", "hi"],
-            _ => &["value"],
+            .map(|operand| match operand {
+                Expr::Lit(value) => Some(value),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        let tz_local = field.clock == Clock::Local;
+        let value = |value: &Value| value.clone();
+        let stored = match (test, negated, cycle, operands.as_slice()) {
+            (Op::Has, false, None, []) => FilterOp::Has,
+            (Op::Has, true, None, []) => FilterOp::Nothas,
+            (Op::Eq, false, None, [v]) => FilterOp::Eq { value: value(v) },
+            (Op::Neq, false, None, [v]) => FilterOp::Neq { value: value(v) },
+            (Op::Contains, false, None, [v]) => FilterOp::Contains { value: value(v) },
+            (Op::Contains, true, None, [v]) => FilterOp::Notcontains { value: value(v) },
+            (Op::Gt, false, None, [v]) => FilterOp::Gt {
+                value: value(v),
+                tz_local,
+            },
+            (Op::Lt, false, None, [v]) => FilterOp::Lt {
+                value: value(v),
+                tz_local,
+            },
+            (Op::Gte, false, None, [v]) => FilterOp::Gte {
+                value: value(v),
+                tz_local,
+            },
+            (Op::Lte, false, None, [v]) => FilterOp::Lte {
+                value: value(v),
+                tz_local,
+            },
+            (Op::Between, false, None, [lo, hi]) => FilterOp::Between {
+                lo: value(lo),
+                hi: value(hi),
+                tz_local,
+            },
+            (Op::Between, false, Some(Op::MonthDay), [Value::String(lo), Value::String(hi)]) => {
+                FilterOp::BetweenAnyyear {
+                    lo: lo.clone(),
+                    hi: hi.clone(),
+                    tz_local,
+                }
+            }
+            (Op::Between, false, Some(Op::TimeOfDay), [Value::String(lo), Value::String(hi)]) => {
+                FilterOp::BetweenAnytime {
+                    lo: lo.clone(),
+                    hi: hi.clone(),
+                    tz_local,
+                }
+            }
+            _ => return None,
         };
-        for (name, operand) in names.iter().zip(operands) {
-            stored.insert((*name).to_string(), operand?);
-        }
-        let stored: FilterOp = serde_json::from_value(stored.into()).ok()?;
         (stored.expr(&field.key) == *expr).then(|| (field.key.clone(), stored))
     }
 }
@@ -599,9 +721,9 @@ impl Display for Expr {
                     write!(f, " {symbol} ")?;
                     operand(f, &args[1], level + 1)
                 }
-                (name, Form::Call(_)) => {
+                (name, Form::Call(arity)) => {
                     write!(f, "{name}(")?;
-                    for (i, arg) in args.iter().enumerate() {
+                    for (i, arg) in args.iter().take(arity).enumerate() {
                         if i > 0 {
                             f.write_str(", ")?;
                         }
@@ -875,34 +997,122 @@ impl FromStr for Expr {
     }
 }
 
-/// Stored text as an expression: the one it spells, or the field it names when it spells
-/// none, as a ranking saved by its field's raw key does.
-impl From<&str> for Expr {
-    fn from(text: &str) -> Expr {
-        text.parse()
-            .unwrap_or_else(|_| Expr::field(text, Clock::Utc))
+/// An ordering: rows scored by an expression, one end first, unscored rows last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rank {
+    pub expr: Expr,
+    pub order: Order,
+}
+
+impl Rank {
+    /// The expression text `src` wraps and the end it puts first: `desc(x)`, `asc(x)`, or
+    /// neither.
+    fn parts(src: &str) -> (&str, Option<Order>) {
+        let src = src.trim();
+        [("desc", Order::Descending), ("asc", Order::Ascending)]
+            .into_iter()
+            .find_map(|(name, order)| {
+                let inner = src.strip_prefix(name)?.trim_start().strip_prefix('(')?;
+                Some((inner.strip_suffix(')')?, Some(order)))
+            })
+            .unwrap_or((src, None))
     }
 }
 
-impl serde::Serialize for Expr {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(self)
+/// Parses `desc(x)`, `asc(x)`, or a bare `x`, which ranks descending.
+impl FromStr for Rank {
+    type Err = ExprError;
+
+    fn from_str(src: &str) -> ExprResult<Rank> {
+        let (expr, order) = Rank::parts(src);
+        Ok(Rank {
+            expr: expr.parse()?,
+            order: order.unwrap_or(Order::Descending),
+        })
     }
 }
 
-/// Reads through [`From<&str>`], so no stored expression fails to load.
-impl<'de> Deserialize<'de> for Expr {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        <Cow<'de, str>>::deserialize(d).map(|text| Expr::from(&*text))
+impl Display for Rank {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self.order {
+            Order::Ascending => write!(f, "asc({})", self.expr),
+            Order::Descending => write!(f, "desc({})", self.expr),
+        }
     }
 }
 
-/// The syntax error in `src`, or `null` when it parses.
-#[allow(clippy::needless_pass_by_value)]
+macro_rules! text_form {
+    ($($ty:ty),*) => {$(
+        impl serde::Serialize for $ty {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_str(self)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $ty {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let text = <Cow<'de, str>>::deserialize(d)?;
+                text.parse().map_err(serde::de::Error::custom)
+            }
+        }
+    )*};
+}
+
+text_form!(Expr, Rank);
+
+wire_str_enum! {
+    /// What a line of typed text is read as.
+    derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, specta::Type)
+    pub enum Grammar {
+        /// An expression.
+        Expr = "expr",
+        /// An ordering: `desc(x)`, `asc(x)` or a bare `x`.
+        Rank = "rank",
+    }
+}
+
+/// What a check of typed text found.
+#[derive(Debug, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Checked {
+    /// Why the text does not parse.
+    pub error: Option<ExprError>,
+    /// A field the text reads that the open map does not have.
+    pub unknown_field: Option<String>,
+}
+
+impl Grammar {
+    /// `src` read this way and checked against the fields `names` knows.
+    pub fn check(self, src: &str, names: Option<&Names>) -> Checked {
+        let expr = match self {
+            Grammar::Expr => src.parse(),
+            Grammar::Rank => src.parse().map(|rank: Rank| rank.expr),
+        };
+        let unknown = |expr: &Expr| {
+            let names = names?;
+            let fields = expr.fields();
+            let unknown = fields.into_iter().find(|field| !names.knows(&field.key))?;
+            Some(unknown.key.clone())
+        };
+        Checked {
+            unknown_field: expr.as_ref().ok().and_then(unknown),
+            error: expr.err(),
+        }
+    }
+}
+
+/// What is wrong with `src` read as `grammar`, checked against the window's open map.
 #[tauri::command]
 #[specta::specta]
-pub fn expr_error(src: String) -> Option<ExprError> {
-    src.parse::<Expr>().err()
+pub async fn expr_error(
+    label: WindowLabel,
+    state: tauri::State<'_, StoreState>,
+    src: String,
+    grammar: Grammar,
+) -> AppResult<Checked> {
+    let mut state = state.lock()?;
+    let store = state.store_for_window(&label).ok();
+    Ok(grammar.check(&src, store.map(|store| store.names()).as_ref()))
 }
 
 #[cfg(test)]

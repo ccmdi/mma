@@ -1,3 +1,4 @@
+import type { FilterOp } from "@/bindings.gen";
 import { mirrorCases } from "./fixtures/mirrorCases";
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
@@ -244,13 +245,23 @@ describe("dateParts / partsToEpoch (wall-clock codec)", () => {
 });
 
 describe("stepFilterWindow", () => {
+	it("turns a range on a circular field by its arc", () => {
+		const heading = { type: "number", comparison: { type: "circular", period: 360 } } as const;
+		const north: FilterOp = { op: "between", lo: 330, hi: 30, tzLocal: false };
+		const east = stepFilterWindow(heading, north, 1);
+		expect(east).toEqual({ op: "between", lo: 30, hi: 90, tzLocal: false });
+		expect(stepFilterWindow(heading, east!, -1)).toEqual(north);
+		expect(stepFilterWindow(heading, { ...north, lo: 0, hi: 360 }, 1)).toBeNull();
+		expect(stepFilterWindow({ type: "number" }, north, 1)).toBeNull();
+	});
+
 	const dayStart = (y: number, m: number, d: number) =>
 		Math.floor(new Date(y, m, d).getTime() / 1000);
 
 	it("steps a single-day window to the next day", () => {
 		const lo = dayStart(2024, 5, 3);
 		const hi = pickPeriodEnd(lo, "day", false);
-		expect(stepFilterWindow("date", { op: "between", lo, hi }, 1)).toEqual({
+		expect(stepFilterWindow({ type: "date" }, { op: "between", lo, hi }, 1)).toEqual({
 			op: "between",
 			lo: dayStart(2024, 5, 4),
 			hi: pickPeriodEnd(dayStart(2024, 5, 4), "day", false),
@@ -260,7 +271,7 @@ describe("stepFilterWindow", () => {
 	it("tiles a multi-day window by its span", () => {
 		const lo = dayStart(2024, 5, 1);
 		const hi = pickPeriodEnd(dayStart(2024, 5, 3), "day", false); // 3-day window
-		expect(stepFilterWindow("date", { op: "between", lo, hi }, 1)).toEqual({
+		expect(stepFilterWindow({ type: "date" }, { op: "between", lo, hi }, 1)).toEqual({
 			op: "between",
 			lo: dayStart(2024, 5, 4),
 			hi: pickPeriodEnd(dayStart(2024, 5, 6), "day", false),
@@ -271,8 +282,8 @@ describe("stepFilterWindow", () => {
 		for (let day = 1; day <= 366; day++) {
 			const lo = dayStart(2024, 0, day);
 			const hi = pickPeriodEnd(lo, "day", false);
-			const fwd = stepFilterWindow("date", { op: "between", lo, hi }, 1)!;
-			const back = stepFilterWindow("date", fwd, -1);
+			const fwd = stepFilterWindow({ type: "date" }, { op: "between", lo, hi }, 1)!;
+			const back = stepFilterWindow({ type: "date" }, fwd, -1);
 			expect(back).toEqual({ op: "between", lo, hi });
 		}
 	});
@@ -280,7 +291,7 @@ describe("stepFilterWindow", () => {
 	it("steps an instant (minute-grain) window by its second span", () => {
 		const lo = Math.floor(Date.UTC(2024, 5, 3, 14, 5) / 1000);
 		const hi = lo + 59;
-		expect(stepFilterWindow("date", { op: "between", lo, hi }, 1)).toEqual({
+		expect(stepFilterWindow({ type: "date" }, { op: "between", lo, hi }, 1)).toEqual({
 			op: "between",
 			lo: lo + 60,
 			hi: hi + 60,
@@ -288,11 +299,13 @@ describe("stepFilterWindow", () => {
 	});
 
 	it("steps month eq and between windows, wrapping years", () => {
-		expect(stepFilterWindow("month", { op: "eq", value: "2019-12" }, 1)).toEqual({
+		expect(stepFilterWindow({ type: "month" }, { op: "eq", value: "2019-12" }, 1)).toEqual({
 			op: "eq",
 			value: "2020-01",
 		});
-		expect(stepFilterWindow("month", { op: "between", lo: "2019-06", hi: "2019-08" }, 1)).toEqual({
+		expect(
+			stepFilterWindow({ type: "month" }, { op: "between", lo: "2019-06", hi: "2019-08" }, 1),
+		).toEqual({
 			op: "between",
 			lo: "2019-09",
 			hi: "2019-11",
@@ -300,7 +313,7 @@ describe("stepFilterWindow", () => {
 	});
 
 	it("translates numeric windows by span", () => {
-		expect(stepFilterWindow("number", { op: "between", lo: 0, hi: 100 }, 1)).toEqual({
+		expect(stepFilterWindow({ type: "number" }, { op: "between", lo: 0, hi: 100 }, 1)).toEqual({
 			op: "between",
 			lo: 100,
 			hi: 200,
@@ -308,12 +321,14 @@ describe("stepFilterWindow", () => {
 	});
 
 	it("returns null for non-window shapes", () => {
-		expect(stepFilterWindow("date", { op: "gt", value: dayStart(2024, 5, 3) }, 1)).toBeNull();
-		expect(stepFilterWindow("enum", { op: "eq", value: "US" }, 1)).toBeNull();
 		expect(
-			stepFilterWindow("date", { op: "between_anyyear", lo: "06-01", hi: "06-03" }, 1),
+			stepFilterWindow({ type: "date" }, { op: "gt", value: dayStart(2024, 5, 3) }, 1),
 		).toBeNull();
-		expect(stepFilterWindow("string", { op: "between", lo: "a", hi: "b" }, 1)).toBeNull();
+		expect(stepFilterWindow({ type: "enum" }, { op: "eq", value: "US" }, 1)).toBeNull();
+		expect(
+			stepFilterWindow({ type: "date" }, { op: "between_anyyear", lo: "06-01", hi: "06-03" }, 1),
+		).toBeNull();
+		expect(stepFilterWindow({ type: "string" }, { op: "between", lo: "a", hi: "b" }, 1)).toBeNull();
 	});
 });
 

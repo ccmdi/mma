@@ -9,7 +9,7 @@ import { cmd } from "@/lib/commands";
 import { log } from "@/lib/util/log";
 import { debounce } from "@/lib/util/concurrent";
 import { emit, useEventValue, subscribe as onEvent } from "@/lib/events";
-import { addSelection, selection, selectionDisplayName } from "@/store/selections";
+import { addSelection, selectionDisplayName } from "@/store/selections";
 import type { Selector } from "@/types";
 import type { ReviewSession, Selection } from "@/bindings.gen";
 import { ReviewMode } from "@/bindings.consts";
@@ -85,18 +85,9 @@ async function gotoCursor(s: ReviewSession): Promise<void> {
 	await Editor.open(s.cursorId, false);
 }
 
-/** The map's review order over `worklist`. */
-function reviewOrdering(worklist: Selector, expr: string | null | undefined): Selector {
-	const order = expr?.trim();
-	if (!order) return worklist;
-	return {
-		type: "Ranked",
-		selection: selection(worklist),
-		expr: order,
-		k: null,
-		ascending: false,
-	};
-}
+/** The ids of `worklist` in the map's review order `rank`, or as they resolve when it has none. */
+const inReviewOrder = (worklist: Selector, rank?: string | null): Promise<number[]> =>
+	Query.read(worklist, { kind: "ids", rank: rank?.trim() || null });
 
 // Sentinel session id for the cross-session "everything reviewed on this map" selection.
 // Real sessions are UUID-keyed, so this never collides with a live projection's keys.
@@ -254,9 +245,7 @@ export const Review = {
 
 		// Freeze the worklist to ids that still exist, in the map's review order.
 		const worklist: Selector = { type: "Locations", locations: ids, name: null };
-		const order = await Query.read(reviewOrdering(worklist, map.settings.reviewOrder), {
-			kind: "ids",
-		});
+		const order = await inReviewOrder(worklist, map.settings.reviewOrder);
 		if (order.length === 0) return;
 
 		const name = source ? selectionDisplayName(source) : t("Selected locations");
@@ -326,9 +315,7 @@ export const Review = {
 		const map = Store.get().map;
 		if (!s || !map || newMatches.length === 0) return;
 		const worklist: Selector = { type: "Locations", locations: newMatches, name: null };
-		const added = await Query.read(reviewOrdering(worklist, map.settings.reviewOrder), {
-			kind: "ids",
-		});
+		const added = await inReviewOrder(worklist, map.settings.reviewOrder);
 		newMatches = [];
 		setSession({ ...s, order: [...s.order, ...added] });
 	},

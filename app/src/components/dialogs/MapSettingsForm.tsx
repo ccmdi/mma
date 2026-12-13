@@ -4,10 +4,8 @@ import { Maps } from "@/store/maps";
 import { Edit } from "@/store/edit";
 import { DEFAULT_DUPLICATE_SCORE } from "@/bindings.consts";
 import type { MapDetails } from "@/store/store";
-import { cmd } from "@/lib/commands";
 import { useSetting, setSetting, getSettings } from "@/store/settings";
 import { labelColor, rgbToHex, hexToRgb } from "@/lib/util/color";
-import { exprErrorText } from "@/lib/util/format";
 import {
 	ConfirmDialog,
 	DialogActions,
@@ -15,13 +13,15 @@ import {
 	useCloseDialog,
 	type DialogProps,
 } from "@/components/primitives/Dialog";
-import { Hint, InfoButton } from "@/components/primitives/Hint";
+import { InfoButton } from "@/components/primitives/Hint";
 import { Icon } from "@/components/primitives/Icon";
 import { ColorPicker } from "@/components/primitives/ColorPicker";
 import { TextInput } from "@/components/primitives/TextInput";
 import { ScoreBoundsEditor } from "./ScoreBoundsEditor";
 import { t } from "@/lib/i18n";
 import { IconButton } from "@/components/primitives/IconButton";
+import { exprReady, ExprInput, useExprProblem } from "@/components/primitives/ExprInput";
+import type { Grammar } from "@/bindings.consts";
 
 /** Where the form is being shown. Both edit the same map; the list only cares about the
  *  map as a catalogue entry, the editor also tunes how the open map behaves. */
@@ -137,69 +137,53 @@ function LabelsSection({ draft, edit }: SectionProps) {
 	);
 }
 
-/** An expression input: validated as you type, blank meaning the map states no preference. */
+/** An expression setting: checked as it is typed, blank meaning the map states no preference. */
 function ExprSection({
 	draft,
 	edit,
 	block,
 	setting,
+	grammar,
 	label,
 	hint,
 	placeholder,
 }: SectionProps & {
 	setting: "duplicateScore" | "reviewOrder";
+	grammar: Grammar;
 	label: string;
 	hint: string;
-	placeholder?: string;
+	placeholder: string;
 }) {
 	const id = useId();
 	const value = draft.settings[setting] ?? "";
-	const [error, setError] = useState<string | null>(null);
-
-	useEffect(() => {
-		if (value.trim() === "") {
-			setError(null);
-			return;
-		}
-		let live = true;
-		void cmd.exprError(value).then((err) => {
-			if (live) setError(err && exprErrorText(err));
-		});
-		return () => {
-			live = false;
-		};
-	}, [value]);
-	useEffect(() => block(error != null), [error, block]);
+	const problem = useExprProblem(value, grammar);
+	const blocked = value.trim() !== "" && !exprReady(problem);
+	useEffect(() => block(blocked), [blocked, block]);
 
 	const setExpr = (v: string) => edit({ settings: { [setting]: v.trim() || null } });
 
 	return (
-		<>
-			<p className="edit-map-modal__name">
-				<span className="edit-map-modal__label">
-					<label htmlFor={id}>{label}</label>
-					<InfoButton text={hint} />
-				</span>
-				<span className="edit-map-modal__expr">
-					<TextInput
-						id={id}
-						type="text"
-						className="mono"
-						value={value}
-						onChange={(e) => setExpr(e.target.value)}
-						placeholder={placeholder}
-						spellCheck={false}
-					/>
-					<IconButton
-						icon={mdiRestore}
-						label={t("Reset to default")}
-						onClick={() => setExpr("")}
-						disabled={value === ""}
-					/>
-				</span>
-			</p>
-			{error && <Hint tone="error">{t("Invalid expression: {error}", { error })}</Hint>}
-		</>
+		<p className="edit-map-modal__name">
+			<span className="edit-map-modal__label">
+				<label htmlFor={id}>{label}</label>
+				<InfoButton text={hint} />
+			</span>
+			<span className="edit-map-modal__expr">
+				<ExprInput
+					id={id}
+					value={value}
+					onChange={setExpr}
+					problem={problem}
+					placeholder={placeholder}
+				/>
+				<IconButton
+					icon={mdiRestore}
+					label={t("Reset to default")}
+					onClick={() => setExpr("")}
+					disabled={value === ""}
+				/>
+			</span>
+		</p>
 	);
 }
 
@@ -223,6 +207,7 @@ const SECTIONS: Section[] = [
 			<ExprSection
 				{...p}
 				setting="duplicateScore"
+				grammar="expr"
 				placeholder={DEFAULT_DUPLICATE_SCORE}
 				label={t("Duplicate preference")}
 				hint={t(
@@ -238,9 +223,11 @@ const SECTIONS: Section[] = [
 			<ExprSection
 				{...p}
 				setting="reviewOrder"
+				grammar="rank"
+				placeholder="tagCount"
 				label={t("Review order")}
 				hint={t(
-					"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.",
+					"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.",
 				)}
 			/>
 		),

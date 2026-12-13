@@ -269,7 +269,6 @@
 	"Conflicts resolved": "Конфликты разрешены",
 	"Connection": "Соединение",
 	"Constant on screen": "Постоянный на экране",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "Константа или выражение по полям (например, sunAzimuth, drivingDirection, lat).",
 	"Contains": "Содержит",
 	"Context menu": "Контекстное меню",
 	"Cool-Warm": "Холодный-тёплый",
@@ -1279,7 +1278,6 @@
 	"Score": "Score",
 	"Score:": "Оценка:",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "Оценивает каждый дубликат; при объединении или прореживании остаётся тот, у кого счёт выше. При объединении все теги сохраняются в любом случае, а при равенстве побеждает самый старый.",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "Оценивает каждую локацию; просмотр идёт от наибольшего счёта к наименьшему. Пустое поле просматривает их в том порядке, в каком разрешился выбор.",
 	"Scoring": "Оценка",
 	"Scratch map": "Черновая карта",
 	"Screenshot button": "Кнопка скриншота",
@@ -1948,5 +1946,10 @@
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "Выбрано {selected} из {total} ({locations} локаций)",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} - спроецированное значение, {field} - название поля. Символ / создаёт папку.",
-	"{name}() takes a field name": "{name}() требует имя поля"
+	"{name}() takes a field name": "{name}() требует имя поля",
+	"Compute the value with an expression": "Вычислить значение выражением",
+	"Expression...": "Выражение...",
+	"No field is named \"{name}\"": "Нет поля с именем «{name}»",
+	"Count range": "Диапазон количества",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "Оценивает каждую локацию; просмотр идёт от большей оценки к меньшей, а с asc(score) от меньшей к большей. Если пусто, они просматриваются в порядке выборки."
 }

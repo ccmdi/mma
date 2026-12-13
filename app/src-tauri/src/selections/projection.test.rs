@@ -24,7 +24,14 @@ fn borrowed_columns_and_owned_rows_use_the_same_location_identity() {
     let removed = IdSet::new();
     let updated = HashMap::new();
     let added = [location(3, Some("overlay"), 5.0, 6.0)];
-    let view = LocView::new(Some(&batch), &removed, &updated, &added, None);
+    let view = LocView::new(
+        Some(&batch),
+        &removed,
+        &updated,
+        &added,
+        None,
+        crate::selections::Names::builtins(),
+    );
     let keys = Location::identity();
     let mut held = Index::membership(&keys);
     for row in view.all().rows() {

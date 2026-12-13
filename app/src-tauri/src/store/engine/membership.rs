@@ -98,6 +98,7 @@ impl SelectionState {
         entry: &Entry,
         gone: &HashSet<(String, String)>,
         records: &HashMap<String, Tracked<HashMap<Id<ValueRecord>, ValueRecord>>>,
+        names: &selections::Names,
     ) -> Change<(String, Listing)> {
         let pruned = if gone.is_empty() {
             entry.selections.clone()
@@ -132,8 +133,13 @@ impl SelectionState {
                                 .flatten()
                         })
                     };
+                    let selection = if new {
+                        row.selection.named(names)
+                    } else {
+                        row.selection
+                    };
                     ListedSelection {
-                        selection: row.selection.recolored(&color),
+                        selection: selection.recolored(&color),
                         ..row
                     }
                 })
@@ -370,9 +376,10 @@ impl SelectionState {
         let mut table = self.table();
         change.apply_to(&mut table);
         let rows = in_order(table);
-        self.set_dependent = rows
-            .iter()
-            .any(|listing| !listing.row.selection.selector.row_local());
+        self.set_dependent = rows.iter().any(|listing| {
+            let selector = &listing.row.selection.selector;
+            selector.row_test(&selections::Names::builtins()).is_none()
+        });
         let mut held: HashMap<String, (Selector, IdSet<Location>)> = self
             .resolved
             .drain(..)
@@ -429,7 +436,11 @@ impl SelectionState {
 
     /// Update membership for changed rows and return ids whose selection colour changed.
     /// This includes moves between overlapping selections.
-    pub(super) fn update(&mut self, changes: &Change<Location>) -> HashSet<Id<Location>> {
+    pub(super) fn update(
+        &mut self,
+        changes: &Change<Location>,
+        names: &selections::Names,
+    ) -> HashSet<Id<Location>> {
         let drop_ids: HashSet<Id<Location>> = changes.before().map(|l| l.id).collect();
         // Compare selection colours, since overlap can change a row's colour without deselecting it.
         let mut prev_paint: HashMap<Id<Location>, Option<PaletteIdx>> = HashMap::new();
@@ -451,7 +462,9 @@ impl SelectionState {
         // Split the borrow so membership and the union can be updated in one pass.
         let SelectionState { resolved, ids, .. } = self;
         for r in resolved.iter_mut() {
-            let test = r.sel.selector.row_test();
+            let Some(test) = r.sel.selector.row_test(names) else {
+                continue;
+            };
             for loc in &test_locs {
                 if test.holds(&selections::RowRef::from_loc(loc)) {
                     r.set.insert(loc.id);
@@ -465,10 +478,11 @@ impl SelectionState {
         for root in &self.resolved {
             root.sel.fold(&mut |node, _| {
                 if visited.insert(node.key.clone()) {
-                    let test = node.selector.row_test();
+                    let test = node.selector.row_test(names);
                     let delta = changes
                         .count_by(|row| {
-                            test.holds(&selections::RowRef::from_loc(row)).then_some(())
+                            let row = selections::RowRef::from_loc(row);
+                            test.as_ref()?.holds(&row).then_some(())
                         })
                         .remove(&())
                         .unwrap_or(0);

@@ -8,10 +8,11 @@
 // `getFieldDef` composes per-attribute (not whole-object): a null attribute in a
 // higher layer falls through to the next.
 import { Store } from "@/store/store";
-import { emit } from "@/lib/events";
+import { emit, subscribe } from "@/lib/events";
 import { memoOnRefs } from "@/lib/util/memoOnRefs";
 import { BUILTIN_FIELDS, PROJECTIONS, type FieldType } from "@/bindings.consts";
 import type { FieldDef } from "@/bindings.gen";
+import { cmd } from "@/lib/commands";
 import { msg, t } from "@/lib/i18n";
 import { log } from "@/lib/util/log";
 
@@ -60,9 +61,11 @@ export function getBuiltinKeys(): string[] {
 }
 
 let pluginDefs: Record<string, FieldDef> = {};
+subscribe("map:open", () => void cmd.pluginFieldsSet(pluginDefs));
 /** Register field definitions from an enrichment provider (called at activation). @api */
 export function registerPluginFieldDefs(defs: Record<string, FieldDef>) {
 	pluginDefs = { ...pluginDefs, ...defs };
+	void cmd.pluginFieldsSet(pluginDefs);
 	emit("fields:changed");
 }
 
@@ -72,6 +75,7 @@ export function unregisterPluginFieldDefs(keys: string[]) {
 	const next = { ...pluginDefs };
 	for (const k of keys) delete next[k];
 	pluginDefs = next;
+	void cmd.pluginFieldsSet(pluginDefs);
 	emit("fields:changed");
 }
 

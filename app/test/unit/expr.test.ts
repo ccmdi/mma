@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fieldExpr, litExpr } from "@/store/expr";
+import { fieldExpr, fieldOfExpr } from "@/store/expr";
 import { mirrorCases } from "./fixtures/mirrorCases";
 
 describe("expression quoting", () => {
@@ -7,7 +7,10 @@ describe("expression quoting", () => {
 		for (const [key, text] of mirrorCases.exprQuoting.fields) expect(fieldExpr(key)).toBe(text);
 	});
 
-	it("quotes a literal the way Rust reads it back", () => {
-		for (const [value, text] of mirrorCases.exprQuoting.literals) expect(litExpr(value)).toBe(text);
+	it("reads back the field a field expression names, and nothing from any other", () => {
+		for (const [key, text] of mirrorCases.exprQuoting.fields) expect(fieldOfExpr(text)).toBe(key);
+		expect(fieldOfExpr("altitude")).toBe("altitude");
+		expect(fieldOfExpr("tagCount + altitude")).toBeNull();
+		expect(fieldOfExpr("`a` + `b`")).toBeNull();
 	});
 });

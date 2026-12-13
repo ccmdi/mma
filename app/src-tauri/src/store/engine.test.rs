@@ -2500,7 +2500,7 @@ fn render_frame_fixture() -> Vec<u8> {
     push_resolved(&mut store, "b", Rgb([0, 0, 255]), &[2]);
     edit_selection_fixture(&mut store, |rows| {
         rows[1].selection.selector = Selector::Ranked {
-            expr: "id".into(),
+            expr: "id".parse().unwrap(),
             k: Some(1),
             ascending: true,
             selection: Some(Box::new(Selection {
@@ -3804,6 +3804,58 @@ fn edit_values_reorders_and_renames_as_plain_patches_in_one_undo_step() {
 }
 
 #[test]
+fn a_tag_tested_for_by_name_is_the_tags_own_selection_and_a_rename_reaches_the_rest() {
+    let mut store = setup_store_with(&[
+        loc_with_tags(1, 0.0, 0.0, vec![1]),
+        loc_with_tags(2, 1.0, 1.0, vec![2]),
+    ]);
+    let name = |id: u32, name: &str| {
+        Op::Put(Patch::<ValueRecord> {
+            name: Field::Set(name.into()),
+            ..value_put(id)
+        })
+    };
+    let tags = |store: &mut Store, edits| {
+        store.at(&MAP).field("tags").unwrap().write(edits).now();
+    };
+    tags(&mut store, vec![name(1, "Keep"), name(2, "Other")]);
+    let read = |store: &mut Store, text: &str| -> Vec<u32> {
+        let selector = Selector::Where {
+            expr: text.parse().unwrap(),
+        };
+        store.scope(&selector).ids().iter().map(Id::get).collect()
+    };
+    assert_eq!(read(&mut store, "contains(tags, \"Keep\")"), [1]);
+    let by_name = |text: &str| selections::tree::SelectionInput {
+        selector: Selector::Where {
+            expr: text.parse().unwrap(),
+        },
+        color: None,
+    };
+    store
+        .at(&MAP)
+        .write(selections::tree::SelectionOp::Add {
+            selections: vec![
+                by_name("contains(tags, \"Keep\")"),
+                by_name("contains(tags, \"Later\")"),
+            ],
+        })
+        .now();
+    let listed = store.selections.list();
+    assert_eq!(listed[0].selection.key, "filter:tags:contains:1");
+    assert_eq!(listed[0].selection.selector, Selector::tag(1));
+    assert_eq!(listed[1].selection.key, "filter:tags:contains:Later");
+    let selected =
+        |store: &Store| -> Vec<u32> { store.selections.ids.iter().map(Id::get).collect() };
+    assert_eq!(selected(&store), [1]);
+
+    tags(&mut store, vec![name(2, "Later")]);
+    assert_eq!(selected(&store), [1, 2]);
+    tags(&mut store, vec![name(1, "Kept")]);
+    assert_eq!(selected(&store), [1, 2]);
+}
+
+#[test]
 fn edit_values_null_deletes_a_metadata_key_but_never_the_name() {
     let mut store = setup_store_with(&[]);
     let id = store
@@ -4377,7 +4429,9 @@ fn assert_existence_matches_scan(store: &mut Store, field: &str, holders: &[u32]
     for (name, sel) in [("has", Selector::has(field)), ("nothas", nothas(field))] {
         store.scope(&sel);
         assert!(store.field_indexes.contains_key(field), "{name}: indexed");
-        let test = sel.row_test();
+        let test = sel
+            .row_test(&selections::Names::builtins())
+            .expect("a field test reads one row");
         let scanned: Vec<u32> = store
             .all()
             .keep(|r| test.holds(r))
@@ -5192,7 +5246,8 @@ fn score_expr(src: &str) -> Expr {
 
 /// What a map with no duplicate preference of its own ranks by.
 fn default_score() -> Expr {
-    selections::parse_duplicate_score(None).expect("default expression parses")
+    selections::parse_duplicate_score(None, &selections::Names::builtins())
+        .expect("default expression parses")
 }
 
 #[test]
@@ -7592,6 +7647,40 @@ fn expr_op_evaluates_per_row_and_names_the_rows_it_cannot() {
         serde_json::json!({ "h": 170 })
     );
     assert_eq!(p.failed, vec![3, 4]);
+}
+
+#[test]
+fn expr_op_writes_text_and_truth_as_well_as_numbers() {
+    let locs = [
+        loc_with_extra(1, r#"{"altitude":1200}"#),
+        loc_with_extra(2, r#"{"altitude":300}"#),
+    ];
+    let written = |key: &str, expr: &str| -> Vec<serde_json::Value> {
+        let p = plan_full(&locs, expr_op(key, expr));
+        assert_eq!(p.failed, Vec::<u32>::new());
+        p.updates.iter().map(planned_extra).collect()
+    };
+    assert_eq!(
+        written("grade", r#"if(altitude > 1000, "high", "low")"#),
+        [
+            serde_json::json!({ "grade": "high" }),
+            serde_json::json!({ "grade": "low" })
+        ]
+    );
+    assert_eq!(
+        written("steep", "altitude > 1000"),
+        [
+            serde_json::json!({ "steep": true }),
+            serde_json::json!({ "steep": false })
+        ]
+    );
+    assert_eq!(
+        written("half", "altitude / 2"),
+        [
+            serde_json::json!({ "half": 600 }),
+            serde_json::json!({ "half": 150 })
+        ]
+    );
 }
 
 #[test]

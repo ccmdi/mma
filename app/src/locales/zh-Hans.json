@@ -239,7 +239,6 @@
 	"Conflicts resolved": "已解决冲突",
 	"Connection": "连接",
 	"Constant on screen": "屏幕上恒定大小",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "常量或基于字段的表达式（例如 sunAzimuth、drivingDirection、lat）。",
 	"Contains": "包含",
 	"Context menu": "上下文菜单",
 	"Cool-Warm": "冷-暖",
@@ -1159,7 +1158,6 @@
 	"Score": "Score",
 	"Score:": "得分：",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "为每个重复项评分；合并或精简时保留得分最高的一个。合并本就会保留所有标签，得分相同时以最早的为准。",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "为每个地点评分；审阅按得分从高到低依次进行。留空则按选区解析出的顺序审阅。",
 	"Scoring": "计分",
 	"Scratch map": "草稿地图",
 	"Screenshot button": "截图按钮",
@@ -1732,5 +1730,10 @@
 	"{rate}/s": "{rate}/秒",
 	"{selected} of {total} selected ({locations} locations)": "已选 {selected} / {total}（{locations} 个位置）",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} 为投影值，{field} 为字段名。/ 会创建文件夹。",
-	"{name}() takes a field name": "{name}() 需要字段名"
+	"{name}() takes a field name": "{name}() 需要字段名",
+	"Compute the value with an expression": "用表达式计算值",
+	"Expression...": "表达式...",
+	"No field is named \"{name}\"": "没有名为“{name}”的字段",
+	"Count range": "数量范围",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "为每个地点打分；审查从高到低遍历，写成 asc(score) 则从低到高。留空则按选择解析的顺序审查。"
 }

@@ -1933,7 +1933,7 @@ countBy(
 ): Promise<CountBy>
 ```
 
-**Deprecated in v0.11.3.** Use `MMA.Query.read(selector, { kind: "countBy", fields: [field], key })`.
+**Deprecated in v0.11.3.** Use `MMA.Query.read(selector, { kind: "countBy", by: [MMA.fieldExpr(field)], key })`.
 
 ### countIn
 
@@ -2680,7 +2680,7 @@ partition(
 ): Promise<PartitionBucket[]>
 ```
 
-**Deprecated in v0.11.3.** Use `MMA.Query.read(selector, { kind: "groupBy", field, key })`.
+**Deprecated in v0.11.3.** Use `MMA.Query.read(selector, { kind: "groupBy", by: MMA.fieldExpr(field), key })`.
 
 ### previewDuplicateGroups
 
@@ -4922,8 +4922,10 @@ ui.Tooltip(props: {
   content: string;
   side?: Side;
   align?: Align;
+  /** Shows the tooltip while true and hides it while false, whether or not it is hovered. */
+  open?: boolean;
   children: ReactElement;
-}): ReactElement<Record<string, unknown>, string | react.JSXElementConstructor<any>>
+}): react.JSX.Element
 ```
 
 Shows `content` as a tooltip when its child is hovered. The child is not wrapped.
@@ -5178,16 +5180,6 @@ fieldExpr(key: string): string
 ```
 
 An expression reading the field `key`, whatever characters it holds.
-
-### litExpr
-
-`unstable` · unreleased
-
-```ts
-litExpr(value: string | number | boolean | null): string
-```
-
-An expression for one literal value.
 
 ## Import
 
@@ -5538,10 +5530,10 @@ Download the border dataset for `level` from the repository.
 `unstable` · unreleased
 
 ```ts
-cmd.exprError(src: string): Promise<ExprError | null>
+cmd.exprError(src: string, grammar: Grammar): Promise<Checked>
 ```
 
-The syntax error in `src`, or `null` when it parses.
+What is wrong with `src` read as `grammar`, checked against the window's open map.
 
 #### cmd.feedbackLogTail
 
@@ -5828,6 +5820,17 @@ cmd.parseMapsUrl(input: string): Promise<ParsedLocation | null>
 ```
 
 The location a pasted Maps URL names, short links resolved.
+
+#### cmd.pluginFieldsSet
+
+`unstable` · unreleased
+
+```ts
+cmd.pluginFieldsSet(fields: { [key in string]: FieldDef }): Promise<null>
+```
+
+Replace the field definitions the window's plugins declare, and resolve the listed
+selections again under them.
 
 #### cmd.polygonBounds
 

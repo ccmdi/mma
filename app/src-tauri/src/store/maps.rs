@@ -5,6 +5,7 @@
 //! and deleting maps, plus the auto-registration logic that discovers new
 //! `Location.extra` fields and persists their type definitions.
 
+use crate::selections;
 use crate::selections::{Address, Builtin, BuiltinFieldKind};
 use crate::store::engine::{Reached, StoreManager, StoreState, Target};
 use crate::store::storage::Stamped;
@@ -94,8 +95,9 @@ pub struct MapPreferences {
     /// Which member of a duplicate group survives a merge: a field expression scoring the
     /// location, highest wins. `null` (or blank) keeps the built-in ranking.
     pub duplicate_score: Option<String>,
-    /// The order a review pass walks its worklist: a field expression scoring the location,
-    /// highest first. `null` (or blank) keeps the order the selection resolved in.
+    /// The order a review pass walks its worklist: a score walked highest first, or
+    /// `asc(score)` for lowest first. `null` (or blank) keeps the order the selection
+    /// resolved in.
     pub review_order: Option<String>,
     /// Whether a bulk pin resolves pano ids before pinning.
     pub pin_resolve: bool,
@@ -283,6 +285,36 @@ pub struct FieldDef {
     #[serde(skip)]
     #[specta(skip)]
     pub builtin: Option<Builtin>,
+}
+
+impl FieldType {
+    /// `value` as a field of this type holds it, or `None` when it is no such value: a
+    /// number field takes a number or a truth, a boolean field a truth or 0 or 1, a text
+    /// field text or a number's text.
+    pub fn coerce(&self, value: serde_json::Value) -> Option<serde_json::Value> {
+        use serde_json::Value;
+        match (self, value) {
+            (FieldType::Boolean, Value::Bool(truth)) => Some(Value::Bool(truth)),
+            (FieldType::Boolean, value) => match selections::as_f64(&value)? {
+                0.0 => Some(Value::Bool(false)),
+                1.0 => Some(Value::Bool(true)),
+                _ => None,
+            },
+            (FieldType::Number | FieldType::Date, Value::Bool(truth)) => {
+                Some(Value::from(u8::from(truth)))
+            }
+            (FieldType::Number | FieldType::Date, value) => {
+                selections::as_f64(&value).map(mma_algebra::number_value)
+            }
+            (FieldType::String | FieldType::Enum | FieldType::Month, value) => {
+                selections::value_key(&value)
+                    .filter(|_| !value.is_boolean())
+                    .map(Value::String)
+            }
+            (FieldType::Array, value @ Value::Array(_)) => Some(value),
+            (FieldType::Array, _) => None,
+        }
+    }
 }
 
 impl FieldDef {

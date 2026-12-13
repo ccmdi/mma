@@ -45,14 +45,20 @@ describe("read payloads", () => {
 			expected: ["FR", "JP"],
 		},
 		{
+			name: "ranked",
+			ask: { kind: "ids", rank: "asc(tagCount)" },
+			answer: { kind: "ids", ids: [5, 2] },
+			expected: [5, 2],
+		},
+		{
 			name: "groupBy",
-			ask: { kind: "groupBy", field: "countryCode", key: { kind: "value" } },
+			ask: { kind: "groupBy", by: "countryCode", key: { kind: "value" } },
 			answer: { kind: "groupBy", groups: [{ key: "FR", ids: [2, 5], bin: null }] },
 			expected: [{ key: "FR", ids: [2, 5], bin: null }],
 		},
 		{
 			name: "countBy",
-			ask: { kind: "countBy", fields: ["tags"], key: { kind: "value" } },
+			ask: { kind: "countBy", by: ["tags"], key: { kind: "value" } },
 			answer: { kind: "countBy", counts: [{ counts: [["3", 2]], covered: 2 }] },
 			expected: [{ counts: [["3", 2]], covered: 2 }],
 		},

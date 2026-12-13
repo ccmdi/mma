@@ -7,6 +7,7 @@ const store = vi.hoisted(() => ({
 	mapState: { mapId: null, map: null, open: null } as Record<string, unknown>,
 	active: [] as { key: string; selector: { type: string } }[],
 	selected: new Set<number>(),
+	asks: [] as unknown[],
 }));
 vi.mock("@/lib/render/scene", () => ({ Scene: { selected: () => store.selected } }));
 vi.mock("@/store/store", () => ({
@@ -21,8 +22,10 @@ vi.mock("@/store/mutation", () => ({
 }));
 vi.mock("@/store/query", () => ({
 	Query: {
-		read: async ({ locations }: { locations: number[] }) =>
-			locations.filter((id) => store.liveIds.includes(id)),
+		read: async ({ locations }: { locations: number[] }, ask: unknown) => {
+			store.asks.push(ask);
+			return locations.filter((id) => store.liveIds.includes(id));
+		},
 	},
 }));
 vi.mock("@/store/location", () => ({
@@ -127,6 +130,23 @@ describe("resuming a session", () => {
 		await Review.resume(s);
 		expect(Review.session()).toEqual(Review.prune(s, new Set([3])).session);
 		Review.cancel();
+	});
+
+	it("asks for the worklist in the map's review order, or as it resolves without one", async () => {
+		const mapState = store.mapState;
+		store.liveIds = [1, 2];
+		for (const [reviewOrder, ask] of [
+			["-year", { kind: "ids", rank: "-year" }],
+			[" ", { kind: "ids", rank: null }],
+			[null, { kind: "ids", rank: null }],
+		] as const) {
+			store.mapState = { mapId: "m", map: { settings: { reviewOrder } } };
+			store.asks = [];
+			await Review.begin([1, 2]);
+			expect(store.asks).toEqual([ask]);
+			Review.cancel();
+		}
+		store.mapState = mapState;
 	});
 
 	it("re-reviewing a selection offers its new matches and appends them to the end", async () => {

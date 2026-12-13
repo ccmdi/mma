@@ -269,7 +269,6 @@
 	"Conflicts resolved": "Rozwiązano konflikty",
 	"Connection": "Połączenie",
 	"Constant on screen": "Stały na ekranie",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "Stała lub wyrażenie na polach (np. sunAzimuth, drivingDirection, lat).",
 	"Contains": "Zawiera",
 	"Context menu": "Menu kontekstowe",
 	"Cool-Warm": "Zimny-ciepły",
@@ -1279,7 +1278,6 @@
 	"Score": "Score",
 	"Score:": "Wynik:",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "Ocenia każdy duplikat; ten z najwyższym wynikiem zostaje zachowany przy scalaniu lub przerzedzaniu. Scalanie i tak zachowuje wszystkie tagi, a przy remisie wygrywa najstarsza lokalizacja.",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "Ocenia każdą lokalizację; przegląd przechodzi je od najwyższego wyniku. Puste pole przegląda je w kolejności, w jakiej rozwiązano zaznaczenie.",
 	"Scoring": "Punktacja",
 	"Scratch map": "Mapa robocza",
 	"Screenshot button": "Przycisk zrzutu ekranu",
@@ -1948,5 +1946,10 @@
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "Zaznaczono {selected} z {total} ({locations} lokalizacji)",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} to rzutowana wartość, {field} to etykieta pola. Znak / tworzy folder.",
-	"{name}() takes a field name": "{name}() wymaga nazwy pola"
+	"{name}() takes a field name": "{name}() wymaga nazwy pola",
+	"Compute the value with an expression": "Oblicz wartość wyrażeniem",
+	"Expression...": "Wyrażenie...",
+	"No field is named \"{name}\"": "Żadne pole nie nazywa się „{name}”",
+	"Count range": "Zakres liczby",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "Ocenia każdą lokalizację; przegląd przechodzi od najwyższej, a z asc(score) od najniższej. Puste: przegląd w kolejności, w jakiej rozwiązał się wybór."
 }

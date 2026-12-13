@@ -193,7 +193,14 @@ impl<'a> Targeted<'a> {
                         .map(|id| id.to_string())
                         .collect()
                 });
-            entry.selections = store.selections.follow(&entry, &gone, &store.records);
+            let names = selections::Names::new(
+                selections::FieldRegistry::new(&store.field_defs),
+                &store.plugin_fields,
+                &store.records,
+            );
+            entry.selections = store
+                .selections
+                .follow(&entry, &gone, &store.records, &names);
         }
         for row in entry.locations.after() {
             self.store.next_id.saw(&row.id);
@@ -366,8 +373,14 @@ impl<'s> Scoped<'s, '_> {
         rows.dedup_by_key(|row| row.id);
         let dead = IdSet::new();
         let patches = HashMap::new();
-        let view =
-            selections::LocView::new(None, &dead, &patches, &rows, Some(&at.store.selections.ids));
+        let view = selections::LocView::new(
+            None,
+            &dead,
+            &patches,
+            &rows,
+            Some(&at.store.selections.ids),
+            at.store.names(),
+        );
         read(view.select(selector))
     }
 }

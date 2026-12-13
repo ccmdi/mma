@@ -903,10 +903,27 @@ textarea.text-input {
 	opacity: var(--disabled-opacity);
 	cursor: default;
 }
+.text-input.is-error,
+.text-input.is-error:focus {
+	border-color: var(--destructive-text);
+}
+.text-input.is-warning,
+.text-input.is-warning:focus {
+	border-color: var(--warning);
+}
 .mono {
 	font-family: var(--font-mono);
 	font-variant-numeric: tabular-nums;
 	font-size: 0.92em;
+}
+.expr-input {
+	display: flex;
+	flex: 1;
+	min-width: 12rem;
+}
+.expr-input .text-input {
+	flex: 1;
+	min-width: 0;
 }
 .text-muted {
 	color: var(--text-2);

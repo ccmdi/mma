@@ -1,5 +1,6 @@
 //! Grouping a set by field: key projection, date parts, numeric binning, count-by.
 
+use super::field_expr::Expr;
 use super::*;
 use crate::store::maps::FieldType;
 use crate::types::wire_str_enum;
@@ -109,18 +110,20 @@ pub struct PartitionBucket {
 }
 
 impl Scope<'_, '_> {
-    /// The rows in scope grouped by `field`, in a deterministic but unsorted order
-    /// (numeric: bin order; projection: first-seen) - the JS caller sorts for display.
-    pub fn partition(&self, field: &str, spec: &KeySpec) -> Vec<PartitionBucket> {
+    /// The rows in scope grouped by what `by` comes to, in a deterministic but unsorted
+    /// order (numeric: bin order; projection: first-seen) - the JS caller sorts for display.
+    pub fn partition(&self, by: &Expr, spec: &KeySpec) -> Vec<PartitionBucket> {
+        let by = by.bind(self.names());
         match spec {
-            KeySpec::NumericBin { binning } => partition_numeric(self, field, binning),
-            _ => partition_keyed(self, field, spec),
+            KeySpec::NumericBin { binning } => partition_numeric(self, &by, binning),
+            _ => partition_keyed(self, &by, spec),
         }
     }
 
-    /// Group counts without the member ids, one per field, in the order `partition`
-    /// reports its groups. Keyed specs count every field in one pass over the rows.
-    pub fn count_by(&self, fields: &[String], spec: &KeySpec) -> Vec<CountBy> {
+    /// Group counts without the member ids, one per expression, in the order `partition`
+    /// reports its groups. Keyed specs count every expression in one pass over the rows.
+    pub fn count_by(&self, by: &[Expr], spec: &KeySpec) -> Vec<CountBy> {
+        let fields: Vec<Expr> = by.iter().map(|by| by.bind(self.names())).collect();
         if let KeySpec::NumericBin { binning } = spec {
             return fields
                 .iter()
@@ -171,12 +174,12 @@ pub(super) const MAX_BINS_WITH_EMPTIES: usize = 100;
 
 pub(super) fn partition_numeric(
     scope: &Scope,
-    field: &str,
+    by: &Expr,
     binning: &NumericBinning,
 ) -> Vec<PartitionBucket> {
     let mut vals: Vec<(Id<Location>, f64)> = Vec::new();
     for row in scope.rows() {
-        if let Some(n) = row.resolve_field(field).as_ref().and_then(as_f64) {
+        if let Some(n) = by.value(&row).as_ref().and_then(as_f64) {
             vals.push((row.id(), n));
         }
     }
@@ -203,22 +206,22 @@ pub(super) fn partition_numeric(
 }
 
 /// The group keys one row contributes: one per member of a list value, else at most one.
-fn row_keys(row: &RowRef<'_, '_>, field: &str, spec: &KeySpec) -> Vec<String> {
+fn row_keys(row: &RowRef<'_, '_>, by: &Expr, spec: &KeySpec) -> Vec<String> {
     let keys = match spec {
-        KeySpec::Value => match row.resolve_field(field) {
+        KeySpec::Value => match by.value(row) {
             Some(serde_json::Value::Array(members)) => {
                 members.iter().filter_map(value_key).collect()
             }
             v => v.as_ref().and_then(value_key).into_iter().collect(),
         },
         KeySpec::DatePart { part, tz_local } => {
-            let key = if *tz_local {
-                let (fv, tz) = row.resolve_field_and_tz(field);
-                date_part_key(fv.as_ref(), *part, true, tz.as_deref())
-            } else {
-                date_part_key(row.resolve_field(field).as_ref(), *part, false, None)
+            let (value, zone) = match by {
+                Expr::Field(field) if *tz_local => row.resolve_field_and_tz(&field.key),
+                _ => (by.value(row), None),
             };
-            key.into_iter().collect()
+            date_part_key(value.as_ref(), *part, *tz_local, zone.as_deref())
+                .into_iter()
+                .collect()
         }
         KeySpec::NumericBin { .. } => Vec::new(),
     };
@@ -228,12 +231,12 @@ fn row_keys(row: &RowRef<'_, '_>, field: &str, spec: &KeySpec) -> Vec<String> {
     keys
 }
 
-pub(super) fn partition_keyed(scope: &Scope, field: &str, spec: &KeySpec) -> Vec<PartitionBucket> {
+pub(super) fn partition_keyed(scope: &Scope, by: &Expr, spec: &KeySpec) -> Vec<PartitionBucket> {
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut groups: Vec<PartitionBucket> = Vec::new();
     for row in scope.rows() {
         let id = row.id();
-        for k in row_keys(&row, field, spec) {
+        for k in row_keys(&row, by, spec) {
             match index.get(&k) {
                 Some(&i) => groups[i].ids.push(id),
                 None => {
@@ -263,7 +266,7 @@ pub struct CountBy {
 /// The group key for a field value, printed the way JS `String()` does: strings verbatim
 /// (empty -> skip), numbers without a trailing ".0", bools as "true"/"false".
 /// Null/other -> skip.
-pub(super) fn value_key(v: &serde_json::Value) -> Option<String> {
+pub fn value_key(v: &serde_json::Value) -> Option<String> {
     match v {
         serde_json::Value::String(s) => {
             if s.is_empty() {

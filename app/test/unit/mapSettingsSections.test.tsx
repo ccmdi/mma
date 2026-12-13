@@ -23,8 +23,10 @@ vi.mock("@/components/dialogs/ScoreBoundsEditor", () => ({
 }));
 vi.mock("@/lib/commands", () => ({
 	cmd: {
-		exprError: async (expr: string) =>
-			expr === "bad(" ? { kind: "unexpectedEnd" as const } : null,
+		exprError: async (expr: string) => ({
+			error: expr === "bad(" ? { kind: "unexpectedEnd" as const } : null,
+			unknownField: null,
+		}),
 	},
 }));
 

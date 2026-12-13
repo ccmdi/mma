@@ -50,7 +50,7 @@ export function DistributionSidebar({ onClose }: { onClose: () => void }) {
 
 		const [countries] = await Query.read(
 			{ type: "Everything" },
-			{ kind: "countBy", fields: ["countryCode"], key: { kind: "value" } },
+			{ kind: "countBy", by: ["countryCode"], key: { kind: "value" } },
 		);
 		const meta = toDistribution(countries.counts, count);
 		const hasMeta = count > 0 && meta.unknown < count;

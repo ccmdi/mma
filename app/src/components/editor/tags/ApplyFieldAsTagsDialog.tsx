@@ -4,11 +4,18 @@ import { Query } from "@/store/query";
 import { Tag } from "@/store/tag";
 import { NSelect } from "@/components/primitives/NSelect";
 import type { CountBy, KeySpec } from "@/bindings.gen";
-import type { DatePart } from "@/bindings.consts";
+import type { DatePart, FieldType } from "@/bindings.consts";
 import { Provider } from "@/lib/data/provider";
 import { projectionsForType, partitionKeyOptions, RANGE_ID } from "@/lib/data/fieldDefRegistry";
 import { usePickableFields } from "@/components/editor/map/FilterBuilder";
-import { all, not } from "@/store/selections";
+import { all, has, not } from "@/store/selections";
+import {
+	SubjectPicker,
+	subjectExpr,
+	subjectReady,
+	useSubjectProblem,
+	type Subject,
+} from "@/components/editor/map/SubjectPicker";
 import { useSelectorPick } from "@/store/selectorPick";
 import { SelectorPicker } from "@/components/primitives/SelectorPicker";
 import { useSetting } from "@/store/settings";
@@ -23,7 +30,7 @@ import { Hint } from "@/components/primitives/Hint";
 import { TextInput } from "@/components/primitives/TextInput";
 import { Checkbox } from "@/components/primitives/Checkbox";
 import { CoverageBar } from "@/components/primitives/CoverageBar";
-import { t } from "@/lib/i18n";
+import { t, msg } from "@/lib/i18n";
 import { fillTemplate } from "@/lib/util/format";
 import { compareNatural } from "@/lib/util/util";
 import { countMissingTimezone, missingTimezoneMessage } from "@/lib/util/timezone";
@@ -38,10 +45,16 @@ interface Preview {
 /** `{value}` alone keeps today's names; a prefix such as `Camera/{value}` files them in a folder. */
 const DEFAULT_TEMPLATE = "{value}";
 const MANY_TAGS = 100;
+/** A list field grouped by how many members it holds, not by each member. */
+const COUNT_ID = "count";
+const COUNT_RANGE_ID = "countRange";
 
 export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 	const tzDefault = useSetting("dateTimezone") === "location";
-	const [field, setField] = useState("");
+	const [subject, setSubject] = useState<Subject>({ field: "" });
+	const problem = useSubjectProblem(subject);
+	const ready = subjectReady(subject, problem);
+	const field = "field" in subject ? subject.field : "";
 	const [projectionId, setProjectionId] = useState("");
 	const [width, setWidth] = useState("");
 	const [tzLocal, setTzLocal] = useState(tzDefault);
@@ -50,9 +63,23 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 	const picker = useSelectorPick();
 	const fields = usePickableFields();
 
-	const fieldType = fields.find((f) => f.key === field)?.def.type ?? "string";
-	const projOptions = partitionKeyOptions(fieldType, false);
-	const isRange = projectionId === RANGE_ID;
+	const typeOf = (picked: Subject): FieldType =>
+		"field" in picked
+			? (fields.find((f) => f.key === picked.field)?.def.type ?? "string")
+			: "number";
+	const fieldType = typeOf(subject);
+	const projOptions = [
+		...partitionKeyOptions(fieldType, false),
+		...(fieldType === "array"
+			? [
+					{ id: COUNT_ID, label: msg("Count") },
+					{ id: COUNT_RANGE_ID, label: msg("Count range") },
+				]
+			: []),
+	];
+	const counted = projectionId === COUNT_ID || projectionId === COUNT_RANGE_ID;
+	const isRange = projectionId === RANGE_ID || projectionId === COUNT_RANGE_ID;
+	const by = counted ? `len(${subjectExpr(subject)})` : subjectExpr(subject);
 	const selectedProj = projectionsForType(fieldType).find((p) => p.id === projectionId);
 	const hasTzData = fields.some((f) => f.key === "timezone");
 	const showTz = !isRange && selectedProj?.needsTz === true && fieldType === "date";
@@ -72,37 +99,35 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 	const widthValid = !showWidth || Number(width) > 0;
 
 	const key = useMemo((): KeySpec | null => {
-		if (!field || !widthValid) return null;
+		if (!ready || !widthValid) return null;
 		if (isRange) return { kind: "numericBin", binning: { by: "width", w: Number(width) } };
-		if (projectionId === "value") return { kind: "value" };
+		if (projectionId === "value" || projectionId === COUNT_ID) return { kind: "value" };
 		return { kind: "datePart", part: projectionId as DatePart, tzLocal: tzLocal && hasTzData };
-	}, [field, widthValid, isRange, width, projectionId, tzLocal, hasTzData]);
+	}, [ready, widthValid, isRange, width, projectionId, tzLocal, hasTzData]);
 
 	const [loaded, setLoaded] = useState<{
-		field: string;
+		by: string;
 		key: KeySpec | null;
 		preview: Preview;
 	} | null>(null);
 	useEffect(() => {
-		if (!field) return;
+		if (!ready) return;
 		let live = true;
 		const selector = picker.selector;
 		void Promise.all([
 			Query.read(selector, { kind: "count" }),
-			Query.read(selector, { kind: "coverage" }),
+			field ? Query.read(all(selector, has(field)), { kind: "count" }) : null,
 			key
-				? Query.read(selector, { kind: "countBy", fields: [field], key }).then(
-						(counts) => counts[0],
-					)
+				? Query.read(selector, { kind: "countBy", by: [by], key }).then((counts) => counts[0])
 				: Promise.resolve<CountBy>({ counts: [], covered: 0 }),
-		]).then(([total, counts, grouped]) => {
+		]).then(([total, held, grouped]) => {
 			if (!live) return;
 			setLoaded({
-				field,
+				by,
 				key,
 				preview: {
 					total,
-					have: counts.find(([k]) => k === field)?.[1] ?? 0,
+					have: held ?? grouped.covered,
 					groups: grouped.counts.length,
 					covered: grouped.covered,
 				},
@@ -111,32 +136,32 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 		return () => {
 			live = false;
 		};
-	}, [picker.selector, field, key]);
+	}, [picker.selector, ready, field, by, key]);
 
-	const preview = field ? (loaded?.preview ?? null) : null;
-	const pending = !!field && (loaded?.field !== field || loaded.key !== key);
+	const preview = ready ? (loaded?.preview ?? null) : null;
+	const pending = ready && (loaded?.by !== by || loaded.key !== key);
 	const ungrouped = preview && tagMissing ? preview.total - preview.covered : 0;
 	const counts = preview && {
 		tags: preview.groups + (ungrouped > 0 ? 1 : 0),
 		locations: preview.covered + ungrouped,
 	};
 
-	const handleFieldChange = (next: string) => {
-		setField(next);
-		const type = fields.find((f) => f.key === next)?.def.type ?? "string";
-		setProjectionId(projectionsForType(type)[0]?.id ?? "");
+	const handleSubjectChange = (next: Subject) => {
+		setSubject(next);
+		if ("expr" in next && "expr" in subject) return;
+		setProjectionId(projectionsForType(typeOf(next))[0]?.id ?? "");
 		setWidth("");
 		setTzLocal(tzDefault);
 	};
 
-	const fieldLabel = fields.find((f) => f.key === field)?.label ?? field;
+	const fieldLabel = fields.find((f) => f.key === field)?.label ?? subjectExpr(subject);
 	const missingName = t("No {field} data", { field: fieldLabel });
 	const tagName = (value: string) => fillTemplate(template, { value, field: fieldLabel });
 
 	const handleApply = async () => {
-		if (!field || !key) return;
+		if (!key) return;
 
-		const groups = await Query.read(picker.selector, { kind: "groupBy", field, key });
+		const groups = await Query.read(picker.selector, { kind: "groupBy", by, key });
 		if (key.kind !== "numericBin") groups.sort((a, b) => compareNatural(a.key, b.key));
 
 		// Rust drops rows whose key does not resolve, so whatever the groups miss is exactly
@@ -148,11 +173,8 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 		const missingCount = missing ? await Query.read(missing, { kind: "count" }) : 0;
 		if (groups.length === 0 && missingCount === 0) return;
 
-		const labels = await Provider.labels(
-			field,
-			groups.map((g) => g.key),
-			key,
-		);
+		const keys = groups.map((g) => g.key);
+		const labels = field && !counted ? await Provider.labels(field, keys, key) : keys;
 		// Groups with the same label reuse one tag.
 		for (const [i, g] of groups.entries())
 			await Tag.assign({ type: "Locations", locations: g.ids, name: null }, [
@@ -168,7 +190,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 			onOpenChange={(v) => {
 				onOpenChange(v);
 				if (!v) {
-					setField("");
+					setSubject({ field: "" });
 					setProjectionId("");
 					setWidth("");
 					setTzLocal(tzDefault);
@@ -181,21 +203,16 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 				<DialogForm onSubmit={() => void handleApply()}>
 					<SelectorPicker ctl={picker} />
 					<div style={{ display: "flex", gap: "0.5rem" }}>
-						<NSelect
+						<SubjectPicker
+							fields={fields}
+							subject={subject}
+							onChange={handleSubjectChange}
+							problem={problem}
 							compact
-							value={field}
-							onChange={(e) => handleFieldChange(e.target.value)}
 							style={{ flex: 1 }}
 							autoFocus
-						>
-							<option value="">{t("Select a field...")}</option>
-							{fields.map((f) => (
-								<option key={f.key} value={f.key}>
-									{f.label}
-								</option>
-							))}
-						</NSelect>
-						{field && projOptions.length > 1 && (
+						/>
+						{ready && projOptions.length > 1 && (
 							<NSelect
 								compact
 								value={projectionId}
@@ -229,7 +246,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 						</Checkbox>
 					)}
 					{tzGap > 0 && <Hint>{missingTimezoneMessage(tzGap)}</Hint>}
-					{field && (
+					{ready && (
 						<div className={clsx("apply-tags__coverage", pending && "is-pending")}>
 							<span className="apply-tags__coverage-label">
 								{t("Locations with {field}", { field: fieldLabel })}
@@ -241,7 +258,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 							/>
 						</div>
 					)}
-					{field && (
+					{ready && (
 						<label className="bulk-operation__option">
 							{t("Tag name")}
 							<TextInput
@@ -254,7 +271,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 							/>
 						</label>
 					)}
-					{field && (
+					{ready && (
 						<Checkbox checked={tagMissing} onChange={(e) => setTagMissing(e.target.checked)}>
 							{t("Tag locations with no value as “{name}”", { name: missingName })}
 						</Checkbox>
@@ -264,7 +281,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 							<ApplySummary
 								preview={preview}
 								pending={pending}
-								needsWidth={!!field && !key}
+								needsWidth={ready && !key}
 								tags={counts?.tags ?? 0}
 								locations={counts?.locations ?? 0}
 								fieldLabel={fieldLabel}

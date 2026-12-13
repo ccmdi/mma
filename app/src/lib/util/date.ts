@@ -1,4 +1,4 @@
-import type { FilterOp } from "@/bindings.gen";
+import type { FieldDef, FilterOp } from "@/bindings.gen";
 /** Month names, hand-typed date parsing, and the one wall-clock codec
  *  (`dateParts`/`partsToEpoch`); never encode an epoch elsewhere. */
 
@@ -245,13 +245,15 @@ function addDays(v: number, days: number, wallClock: boolean): number {
  *  (tiling - the next window starts where this one ends, no overlap). Returns the
  *  shifted bounds, or null when the filter isn't a bounded window (gt/has/enum eq,
  *  anyYear/anyTime shapes). Day windows are calendar-aware (DST-safe); month windows
- *  shift the "YYYY-MM" strings; numeric windows translate by span (shared edge). */
+ *  shift the "YYYY-MM" strings; numeric windows translate by span (shared edge), and on
+ *  a circular field turn by their arc. */
 export function stepFilterWindow(
-	fieldType: string | undefined,
+	field: { type: FieldDef["type"]; comparison?: FieldDef["comparison"] } | undefined,
 	test: FilterOp,
 	dir: 1 | -1,
 	wallClock = false,
 ): FilterOp | null {
+	const fieldType = field?.type;
 	const MONTH = /^(\d{4})-(\d{2})$/;
 	if (fieldType === "month") {
 		const idx = (m: RegExpExecArray) => Number(m[1]) * 12 + (Number(m[2]) - 1);
@@ -288,6 +290,13 @@ export function stepFilterWindow(
 		}
 		const span = hi - lo + 1;
 		return { ...test, lo: lo + dir * span, hi: hi + dir * span };
+	}
+	if (fieldType === "number" && field?.comparison?.type === "circular") {
+		const { period } = field.comparison;
+		const turn = (v: number) => ((v % period) + period) % period;
+		const arc = turn(hi - lo);
+		if (arc === 0) return null;
+		return { ...test, lo: turn(lo + dir * arc), hi: turn(hi + dir * arc) };
 	}
 	if (fieldType === "number") {
 		if (hi <= lo) return null;

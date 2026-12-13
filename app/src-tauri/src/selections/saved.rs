@@ -4,6 +4,7 @@
 //! carried at save time. Value ids are map-local, so they resolve through the names at apply
 //! time; the tree itself is stored verbatim. Rules are global rather than per-map -- no `map_id`.
 
+use super::field_expr::{Clock, Expr};
 use crate::selections::tree::SelectionOp;
 use crate::selections::{FilterOp, Selection, Selector};
 use crate::store::engine::{Store, StoreState, ValueNames, WindowLabel};
@@ -204,7 +205,8 @@ pub(crate) fn modernize(mut selector: serde_json::Value) -> serde_json::Value {
         if let Some(Value::String(field)) = obj.remove("field") {
             let k = obj.remove("k").unwrap_or(Value::Null);
             obj.insert("type".into(), Value::String("Ranked".into()));
-            obj.insert("expr".into(), Value::String(field.clone()));
+            let ranked = Expr::field(field.as_str(), Clock::Utc);
+            obj.insert("expr".into(), Value::String(ranked.to_string()));
             obj.insert("k".into(), k);
             obj.insert(
                 "selection".into(),
@@ -213,6 +215,13 @@ pub(crate) fn modernize(mut selector: serde_json::Value) -> serde_json::Value {
                     "selector": { "type": "Filter", "field": field, "test": { "op": "has" } },
                 }),
             );
+        }
+    }
+    if obj.get("type").and_then(Value::as_str) == Some("Ranked") {
+        if let Some(Value::String(expr)) = obj.get_mut("expr") {
+            if expr.parse::<Expr>().is_err() {
+                *expr = Expr::field(expr.as_str(), Clock::Utc).to_string();
+            }
         }
     }
     if let Some(child) = obj.get_mut("selection").and_then(Value::as_object_mut) {

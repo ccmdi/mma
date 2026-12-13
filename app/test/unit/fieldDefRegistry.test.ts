@@ -2,6 +2,16 @@
 import { createFieldDef } from "@/types";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { FieldDef } from "@/bindings.gen";
+
+const sent = vi.hoisted(() => ({ fields: [] as unknown[] }));
+vi.mock("@/lib/commands", async () =>
+	(await import("./fixtures/mocks")).cmdProxy({
+		pluginFieldsSet: async (fields) => {
+			sent.fields.push(fields);
+		},
+	}),
+);
+
 import {
 	getFieldDef,
 	getAllFieldDefs,
@@ -112,6 +122,16 @@ describe("lookup", () => {
 });
 
 describe("plugin defs", () => {
+	it("tells the backend every definition the plugins declare, on each change", () => {
+		const azimuth = createFieldDef("number", { comparison: { type: "circular", period: 360 } });
+		sent.fields = [];
+		registerPluginFieldDefs({ azimuthForBackendTest: azimuth });
+		expect(sent.fields.at(-1)).toMatchObject({ azimuthForBackendTest: azimuth });
+		unregisterPluginFieldDefs(["azimuthForBackendTest"]);
+		expect(sent.fields).toHaveLength(2);
+		expect(sent.fields.at(-1)).not.toHaveProperty("azimuthForBackendTest");
+	});
+
 	it("registers and retrieves plugin field defs", () => {
 		registerPluginFieldDefs({
 			sunAzimuth: createFieldDef("number", { label: "Sun azimuth" }),

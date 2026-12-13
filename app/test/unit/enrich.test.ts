@@ -47,6 +47,7 @@ vi.mock("@/lib/util/timezone", () => ({ resolveTimezone: () => "America/New_York
 vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock());
 const cmdMock = vi.hoisted(() => ({
 	providerRegister: vi.fn(async () => null),
+	pluginFieldsSet: vi.fn(async () => {}),
 	checkBorderFile: vi.fn(async () => true),
 	downloadBorderFile: vi.fn(async () => {}),
 }));

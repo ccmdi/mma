@@ -1,6 +1,7 @@
 //! Read-only queries over the store: bounds, spatial lookups, spaced picks, aggregates.
 
 use super::*;
+use crate::selections::field_expr::{Expr, Rank};
 use crate::selections::{self, Index, Need, Selector, Thinning};
 use crate::store::id_set::IdSet;
 use crate::store::index::Index as EqualityIndex;
@@ -256,6 +257,7 @@ impl Store {
             &self.overlay.updated,
             &self.overlay.added,
             Some(&self.selections.ids),
+            self.names(),
         )
     }
 
@@ -319,8 +321,13 @@ pub(crate) fn locations_file_path(temp: &Path, map_id: &Id<MapMeta, String>) -> 
     rename_all_fields = "camelCase"
 )]
 pub enum Ask {
-    /// Their ids: ascending, or a ranked selector's order.
-    Ids,
+    /// Their ids: in `rank` order when one is given, else ascending or a ranked selector's
+    /// order.
+    Ids {
+        #[serde(default)]
+        #[specta(optional, type = Option<String>)]
+        rank: Option<Rank>,
+    },
     /// The ids a spaced pick at the root kept, with the spacing it settled on.
     Spacing,
     /// How many there are.
@@ -332,15 +339,18 @@ pub enum Ask {
     Columns { fields: Vec<String> },
     /// Distinct values of `field`, sorted.
     Values { field: String },
-    /// Groups by a derived key of `field`: `{ key, ids, bin }` per group.
+    /// Groups by a derived key of what the expression `by` comes to: `{ key, ids, bin }`
+    /// per group.
     GroupBy {
-        field: String,
+        #[specta(type = String)]
+        by: Expr,
         key: selections::KeySpec,
     },
-    /// Counts by a derived key of each field, with how many distinct locations the groups
-    /// cover, one result per field.
+    /// Counts by a derived key of each expression in `by`, with how many distinct locations
+    /// the groups cover, one result per expression.
     CountBy {
-        fields: Vec<String>,
+        #[specta(type = Vec<String>)]
+        by: Vec<Expr>,
         key: selections::KeySpec,
     },
     /// How many locations hold a value for each field, key-sorted.
@@ -369,7 +379,7 @@ impl Ask {
                 .map(|field| Index::Field(field, Need::Presence))
                 .collect(),
             Self::NearAny { .. } => vec![Index::Spatial],
-            Self::Ids
+            Self::Ids { .. }
             | Self::Spacing
             | Self::Count
             | Self::Locations
@@ -496,16 +506,16 @@ impl Targeted<'_> {
                         .map(|(&lat, &lng)| scope.any_within(lat, lng, *radius_m))
                         .collect(),
                 },
-                Ask::Ids => Answer::Ids {
-                    ids: match selector {
-                        Selector::Ranked {
-                            expr, ascending, ..
-                        } => scope.rank_by(
-                            |row| expr.number(row),
+                Ask::Ids { rank } => Answer::Ids {
+                    ids: match (rank, selector) {
+                        (Some(rank), _) => scope.ranked(&rank.expr, None, rank.order),
+                        (
                             None,
-                            selections::Order::ascending(*ascending),
-                        ),
-                        _ => scope.rows().map(|row| row.id()).collect(),
+                            Selector::Ranked {
+                                expr, ascending, ..
+                            },
+                        ) => scope.ranked(expr, None, selections::Order::ascending(*ascending)),
+                        (None, _) => scope.rows().map(|row| row.id()).collect(),
                     },
                 },
                 Ask::Count => Answer::Count {
@@ -523,18 +533,20 @@ impl Targeted<'_> {
                 Ask::Values { field } => Answer::Values {
                     values: scope.distinct_values(field),
                 },
-                Ask::GroupBy { field, key } => Answer::GroupBy {
-                    groups: scope.partition(field, key),
+                Ask::GroupBy { by, key } => Answer::GroupBy {
+                    groups: scope.partition(by, key),
                 },
-                Ask::CountBy { fields, key } => Answer::CountBy {
-                    counts: scope.count_by(fields, key),
+                Ask::CountBy { by, key } => Answer::CountBy {
+                    counts: scope.count_by(by, key),
                 },
                 Ask::DuplicateGroups { distance } => Answer::DuplicateGroups {
                     groups: scope.duplicate_groups(*distance),
                 },
                 Ask::DuplicateRanking { score } => Answer::DuplicateRanking {
-                    ranked: scope
-                        .duplicate_ranking(&selections::parse_duplicate_score(score.as_deref())?),
+                    ranked: scope.duplicate_ranking(&selections::parse_duplicate_score(
+                        score.as_deref(),
+                        scope.names(),
+                    )?),
                 },
                 Ask::Held { locations } => {
                     let keys = Location::identity();

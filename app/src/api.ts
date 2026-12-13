@@ -57,7 +57,7 @@ import { CommitDiff } from "@/store/commitDiff";
 import { downloadBlob } from "@/lib/util/download";
 import { Edit } from "@/store/edit";
 import { Editor } from "@/store/editor";
-import { fieldExpr, litExpr } from "@/store/expr";
+import { fieldExpr } from "@/store/expr";
 import { Field } from "@/store/field";
 import {
 	RANGE_ID,
@@ -501,8 +501,6 @@ type EditorApi = {
 type ExprApi = {
 	/** An expression reading the field `key`, whatever characters it holds. @unstable */
 	fieldExpr: typeof fieldExpr;
-	/** An expression for one literal value. @unstable */
-	litExpr: typeof litExpr;
 };
 type FieldApi = {
 	/** Rename or remove metadata fields across the map. */
@@ -609,7 +607,7 @@ type LegacyApi = {
 	commitMap: typeof commitMap;
 	/** @deprecated v0.12.0. Use `MMA.Maps.copyName`. @unstable */
 	copyName: typeof copyName;
-	/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", fields: [field], key })`. @unstable */
+	/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", by: [MMA.fieldExpr(field)], key })`. @unstable */
 	countBy: typeof countBy;
 	/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "count" })`. @unstable */
 	countIn: typeof countIn;
@@ -725,7 +723,7 @@ type LegacyApi = {
 	openScratchMap: typeof openScratchMap;
 	/** @deprecated v0.12.0. Use `MMA.Editor.openImport`. @unstable */
 	openStagedLocation: typeof openStagedLocation;
-	/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", field, key })`. @unstable */
+	/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", by: MMA.fieldExpr(field), key })`. @unstable */
 	partition: typeof partition;
 	/** @deprecated v0.12.0. Use `MMA.Location.duplicateGroups`. @unstable */
 	previewDuplicateGroups: typeof previewDuplicateGroups;
@@ -1304,7 +1302,6 @@ const mma: MMA = {
 	Edit,
 	Editor,
 	fieldExpr,
-	litExpr,
 	Field,
 	RANGE_ID,
 	declaredValues,

@@ -7,7 +7,13 @@ import { Query } from "@/store/query";
 import { Edit } from "@/store/edit";
 import { NSelect } from "@/components/primitives/NSelect";
 import { addSelection, selection, has } from "@/store/selections";
-import { fieldExpr } from "@/store/expr";
+import {
+	SubjectPicker,
+	subjectExpr,
+	subjectReady,
+	useSubjectProblem,
+	type Subject,
+} from "@/components/editor/map/SubjectPicker";
 import { toast } from "@/lib/util/toast";
 import { sortTagsByMode } from "@/lib/data/tags";
 import { SuggestInput } from "@/components/primitives/SuggestInput";
@@ -194,46 +200,42 @@ function SpacedPickPanel({ method }: { method: "minDistance" | "even" }) {
 }
 
 function RankedPanel({
-	field: fieldProp,
-	setField,
+	subject: picked,
+	setSubject,
 	count,
 	setCount,
 	ascending,
 	setAscending,
 }: {
-	field: string;
-	setField: (v: string) => void;
+	subject: Subject | null;
+	setSubject: (v: Subject) => void;
 	count: number;
 	setCount: (v: number) => void;
 	ascending: boolean;
 	setAscending: (v: boolean) => void;
 }) {
 	const fields = usePickableFields();
-	const field = fieldProp || fields[0]?.key || "";
+	const subject = picked ?? { field: fields[0]?.key ?? "" };
+	const problem = useSubjectProblem(subject);
+	const ready = subjectReady(subject, problem) && count >= 1;
 	return (
 		<form
 			className="selection-manager__inline-form"
 			onSubmit={(e) => {
 				e.preventDefault();
-				if (!field || count < 1) return;
+				if (!ready) return;
 				void Edit.selections(
 					addSelection({
 						type: "Ranked",
-						selection: selection(has(field)),
-						expr: fieldExpr(field),
+						selection: "field" in subject ? selection(has(subject.field)) : null,
+						expr: subjectExpr(subject),
 						k: count,
 						ascending,
 					}),
 				);
 			}}
 		>
-			<NSelect value={field} onChange={(e) => setField(e.target.value)}>
-				{fields.map((f) => (
-					<option key={f.key} value={f.key}>
-						{f.label}
-					</option>
-				))}
-			</NSelect>
+			<SubjectPicker fields={fields} subject={subject} onChange={setSubject} problem={problem} />
 			<NSelect
 				value={ascending ? "bottom" : "top"}
 				onChange={(e) => setAscending(e.target.value === "bottom")}
@@ -242,7 +244,7 @@ function RankedPanel({
 				<option value="bottom">{t("Bottom")}</option>
 			</NSelect>
 			<NumberInput min={1} style={{ width: "5rem" }} value={count} onChange={setCount} />
-			<Button type="submit" disabled={!field}>
+			<Button type="submit" disabled={!ready}>
 				{t("Select")}
 			</Button>
 		</form>
@@ -338,7 +340,7 @@ export function MapOverview({ hidden }: { hidden?: boolean }) {
 	const [selectionsCollapsed, setSelectionsCollapsed] = useState(false);
 	const [dupDistance, setDupDistance] = useState(1);
 	const dupUnit = distanceUnit("m");
-	const [rankField, setRankField] = useState("");
+	const [rankSubject, setRankSubject] = useState<Subject | null>(null);
 	const [rankCount, setRankCount] = useState(10);
 	const [rankAscending, setRankAscending] = useState(false);
 	const [showTagFindReplace, setShowTagFindReplace] = useDialogState("tag-find-replace");
@@ -416,17 +418,15 @@ export function MapOverview({ hidden }: { hidden?: boolean }) {
 								<FilterForm
 									persistKey={map.id}
 									submitLabel={t("Add filter")}
-									onSubmit={(field, test) => {
-										void Edit.selections(addSelection({ type: "Filter", field, test }));
-									}}
+									onSubmit={(selector) => void Edit.selections(addSelection(selector))}
 								/>
 							),
 						},
 						"top-k": {
 							render: () => (
 								<RankedPanel
-									field={rankField}
-									setField={setRankField}
+									subject={rankSubject}
+									setSubject={setRankSubject}
 									count={rankCount}
 									setCount={setRankCount}
 									ascending={rankAscending}

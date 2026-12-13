@@ -89,6 +89,15 @@ export const FirstSyncMode = {
 } as const;
 export type FirstSyncMode = (typeof FirstSyncMode)[keyof typeof FirstSyncMode];
 
+/** What a line of typed text is read as. */
+export const Grammar = {
+	/** An expression. */
+	Expr: "expr",
+	/** An ordering: `desc(x)`, `asc(x)` or a bare `x`. */
+	Rank: "rank",
+} as const;
+export type Grammar = (typeof Grammar)[keyof typeof Grammar];
+
 /** @api @unstable */
 export const IssueState = {
 	/** The issue is still open. */

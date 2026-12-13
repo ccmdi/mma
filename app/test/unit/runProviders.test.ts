@@ -134,6 +134,7 @@ vi.mock("@/bindings.gen", () => ({
 
 vi.mock("@/lib/commands", () => ({
 	cmd: {
+		pluginFieldsSet: async () => {},
 		checkBorderFile: async () => true,
 		downloadBorderFile: async () => {},
 		providerRegister: async (def: (typeof h.registered)[string] & { id: string }) => {

@@ -158,11 +158,11 @@ export const SelectionRow = memo(function SelectionRow({
 	const stepFilter = (() => {
 		const p = currentSelection.selector;
 		if (p.type !== "Filter") return null;
-		const ft = fieldEntries.find((f) => f.key === p.field)?.def.type;
+		const def = fieldEntries.find((f) => f.key === p.field)?.def;
 		const wallClock = filterIsLocalTime(p.test);
-		if (stepFilterWindow(ft, p.test, 1, wallClock) == null) return null;
+		if (stepFilterWindow(def, p.test, 1, wallClock) == null) return null;
 		return (dir: 1 | -1) => {
-			const next = stepFilterWindow(ft, p.test, dir, wallClock);
+			const next = stepFilterWindow(def, p.test, dir, wallClock);
 			if (next) {
 				void Edit.selections(
 					replaceSelection(path, { type: "Filter", field: p.field, test: next }),
@@ -287,7 +287,8 @@ export const SelectionRow = memo(function SelectionRow({
 									<MenuItem onClick={() => void Edit.selections({ kind: "invert", path })}>
 										{t("Invert selection")}
 									</MenuItem>
-									{currentSelection.selector.type === "Filter" && (
+									{(currentSelection.selector.type === "Filter" ||
+										currentSelection.selector.type === "Where") && (
 										<MenuItem onClick={() => setEditingFilter(true)}>{t("Edit filter")}</MenuItem>
 									)}
 									<MenuItem
@@ -369,16 +370,20 @@ export const SelectionRow = memo(function SelectionRow({
 					<IconButton icon={mdiClose} label={t("Deselect")} onClick={onRemove} />
 				</span>
 			</div>
-			{editingFilter && currentSelection.selector.type === "Filter" && (
-				<FilterForm
-					initial={filterPropsToSeed(currentSelection.selector)}
-					submitLabel={t("Update filter")}
-					onSubmit={(field, test) =>
-						void Edit.selections(replaceSelection(path, { type: "Filter", field, test }))
-					}
-					onClose={() => setEditingFilter(false)}
-				/>
-			)}
+			{editingFilter &&
+				(currentSelection.selector.type === "Filter" ||
+					currentSelection.selector.type === "Where") && (
+					<FilterForm
+						initial={
+							currentSelection.selector.type === "Where"
+								? { expr: currentSelection.selector.expr }
+								: filterPropsToSeed(currentSelection.selector)
+						}
+						submitLabel={t("Update filter")}
+						onSubmit={(selector) => void Edit.selections(replaceSelection(path, selector))}
+						onClose={() => setEditingFilter(false)}
+					/>
+				)}
 			<PromptDialog
 				open={renaming}
 				onOpenChange={setRenaming}

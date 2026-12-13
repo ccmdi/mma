@@ -72,7 +72,11 @@ impl DistanceTo {
             let candidates = self.within(scope, radius);
             if let Some(id) = scope
                 .within(&candidates)
-                .rank_by(|row| Some(self.score(row)), Some(1), Order::Ascending)
+                .rank_by(
+                    |row| Some(Rating::Number(self.score(row))),
+                    Some(1),
+                    Order::Ascending,
+                )
                 .first()
             {
                 return Some(*id);

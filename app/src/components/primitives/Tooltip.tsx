@@ -1,6 +1,6 @@
-import { cloneElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ReactElement } from "react";
+import type { ReactElement, Ref } from "react";
 import { clamp } from "@/types/util";
 
 type Side = "top" | "bottom" | "left" | "right";
@@ -24,18 +24,39 @@ export function Tooltip({
 	content,
 	side = "top",
 	align = "center",
+	open,
 	children,
 }: {
 	content: string;
 	side?: Side;
 	align?: Align;
+	/** Shows the tooltip while true and hides it while false, whether or not it is hovered. */
+	open?: boolean;
 	children: ReactElement;
 }) {
-	return cloneElement(children as ReactElement<Record<string, unknown>>, {
-		"data-tooltip": content,
-		"data-tooltip-side": side,
-		"data-tooltip-align": align,
-	});
+	const child = children as ReactElement<{ ref?: Ref<HTMLElement> } & Record<string, unknown>>;
+	const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+	const own = child.props.ref;
+	const ref = useCallback(
+		(element: HTMLElement | null) => {
+			setTrigger(element);
+			if (typeof own === "function") own(element);
+			else if (own) own.current = element;
+		},
+		[own],
+	);
+	if (open === undefined)
+		return cloneElement(child, {
+			"data-tooltip": content,
+			"data-tooltip-side": side,
+			"data-tooltip-align": align,
+		});
+	return (
+		<>
+			{cloneElement(child, { ref })}
+			{open && trigger && <Bubble content={content} side={side} align={align} trigger={trigger} />}
+		</>
+	);
 }
 
 function place(trigger: DOMRect, tip: DOMRect, side: Side, align: Align) {
@@ -96,10 +117,65 @@ function place(trigger: DOMRect, tip: DOMRect, side: Side, align: Align) {
 	return { x, y, resolved, arrowX, arrowY, vertical };
 }
 
-function TooltipHost() {
-	const [shown, setShown] = useState<Shown | null>(null);
+/** `content` drawn against `trigger`, following it as the page scrolls or resizes. */
+function Bubble({ content, side, align, trigger }: Shown) {
 	const tipRef = useRef<HTMLDivElement>(null);
 	const arrowRef = useRef<SVGSVGElement>(null);
+
+	useLayoutEffect(() => {
+		const tip = tipRef.current;
+		if (!tip) return;
+		const follow = () => {
+			const { x, y, resolved, arrowX, arrowY, vertical } = place(
+				trigger.getBoundingClientRect(),
+				tip.getBoundingClientRect(),
+				side,
+				align,
+			);
+			tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+			tip.dataset.side = resolved;
+			tip.style.visibility = "visible";
+			const arrow = arrowRef.current;
+			if (!arrow) return;
+			const rotate =
+				resolved === "top" ? 0 : resolved === "bottom" ? 180 : resolved === "left" ? 270 : 90;
+			// Absolute children start at the padding box, so the surface's border offsets them.
+			const ax = Math.round(arrowX - (vertical ? ARROW_W / 2 : 0) - tip.clientLeft);
+			const ay = Math.round(arrowY - (vertical ? 0 : ARROW_W / 2) - tip.clientTop);
+			arrow.style.transform = `translate3d(${ax}px, ${ay}px, 0) rotate(${rotate}deg)`;
+		};
+		follow();
+		const ac = new AbortController();
+		window.addEventListener("scroll", follow, { capture: true, passive: true, signal: ac.signal });
+		window.addEventListener("resize", follow, { signal: ac.signal });
+		return () => ac.abort();
+	}, [content, side, align, trigger]);
+
+	return createPortal(
+		<div
+			ref={tipRef}
+			className="tooltip popover-surface"
+			role="tooltip"
+			style={{ position: "fixed", top: 0, left: 0, visibility: "hidden" }}
+		>
+			{content}
+			<svg
+				ref={arrowRef}
+				className="tooltip__arrow"
+				width={ARROW_W}
+				height={ARROW_H}
+				viewBox="0 0 10 5"
+				style={{ position: "absolute", top: 0, left: 0, transformOrigin: "center" }}
+			>
+				<polygon points="0,0 10,0 5,5" />
+			</svg>
+		</div>,
+		document.body,
+	);
+}
+
+function TooltipHost() {
+	const [shown, setShown] = useState<Shown | null>(null);
 
 	useEffect(() => {
 		const show = (e: Event) => {
@@ -149,54 +225,10 @@ function TooltipHost() {
 	}, []);
 
 	useLayoutEffect(() => {
-		const tip = tipRef.current;
-		if (!shown || !tip) return;
-		if (!shown.trigger.isConnected) {
-			setShown(null);
-			return;
-		}
-		const { x, y, resolved, arrowX, arrowY, vertical } = place(
-			shown.trigger.getBoundingClientRect(),
-			tip.getBoundingClientRect(),
-			shown.side,
-			shown.align,
-		);
-		tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-		tip.dataset.side = resolved;
-		tip.style.visibility = "visible";
-		const arrow = arrowRef.current;
-		if (!arrow) return;
-		const rotate =
-			resolved === "top" ? 0 : resolved === "bottom" ? 180 : resolved === "left" ? 270 : 90;
-		// Absolute children start at the padding box, so the surface's border offsets them.
-		const ax = Math.round(arrowX - (vertical ? ARROW_W / 2 : 0) - tip.clientLeft);
-		const ay = Math.round(arrowY - (vertical ? 0 : ARROW_W / 2) - tip.clientTop);
-		arrow.style.transform = `translate3d(${ax}px, ${ay}px, 0) rotate(${rotate}deg)`;
+		if (shown && !shown.trigger.isConnected) setShown(null);
 	}, [shown]);
 
-	if (!shown) return null;
-
-	return createPortal(
-		<div
-			ref={tipRef}
-			className="tooltip popover-surface"
-			role="tooltip"
-			style={{ position: "fixed", top: 0, left: 0, visibility: "hidden" }}
-		>
-			{shown.content}
-			<svg
-				ref={arrowRef}
-				className="tooltip__arrow"
-				width={ARROW_W}
-				height={ARROW_H}
-				viewBox="0 0 10 5"
-				style={{ position: "absolute", top: 0, left: 0, transformOrigin: "center" }}
-			>
-				<polygon points="0,0 10,0 5,5" />
-			</svg>
-		</div>,
-		document.body,
-	);
+	return shown && <Bubble {...shown} />;
 }
 
 export function TooltipProvider({ children }: { children: React.ReactNode }) {

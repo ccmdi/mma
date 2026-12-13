@@ -96,6 +96,15 @@ declare const FirstSyncMode: {
 };
 /** @unstable */
 export type FirstSyncMode = (typeof FirstSyncMode)[keyof typeof FirstSyncMode];
+/** What a line of typed text is read as. */
+declare const Grammar: {
+    /** An expression. */
+    readonly Expr: "expr";
+    /** An ordering: `desc(x)`, `asc(x)` or a bare `x`. */
+    readonly Rank: "rank";
+};
+/** @unstable */
+export type Grammar = (typeof Grammar)[keyof typeof Grammar];
 /** @api @unstable */
 declare const IssueState: {
     /** The issue is still open. @unstable */
@@ -726,8 +735,14 @@ declare const commands: {
      *  @unstable
      */
     polygonBounds: (polygon: PolygonGeometry) => Promise<[number, number, number, number] | null>;
-    /**  The syntax error in `src`, or `null` when it parses. @unstable */
-    exprError: (src: string) => Promise<ExprError | null>;
+    /**  What is wrong with `src` read as `grammar`, checked against the window's open map. @unstable */
+    exprError: (src: string, grammar: Grammar) => Promise<Checked>;
+    /**
+     *  Replace the field definitions the window's plugins declare, and resolve the listed
+     *  selections again under them.
+     *  @unstable
+     */
+    pluginFieldsSet: (fields: { [key in string]: FieldDef; }) => Promise<null>;
     /**
      *  Count locations by country using offline point-in-polygon. Returns (ISO-A2, count) pairs.
      *  `level` selects border precision, falling back to "light" if unavailable.
@@ -1202,9 +1217,13 @@ type AppReady = {
 };
 /**  A question about the selected locations. */
 type Ask = 
-/**  Their ids: ascending, or a ranked selector's order. */
+/**
+ *  Their ids: in `rank` order when one is given, else ascending or a ranked selector's
+ *  order.
+ */
 {
     kind: "ids";
+    rank?: string | null;
 } | 
 /**  The ids a spaced pick at the root kept, with the spacing it settled on. */
 {
@@ -1231,19 +1250,22 @@ type Ask =
     kind: "values";
     field: string;
 } | 
-/**  Groups by a derived key of `field`: `{ key, ids, bin }` per group. */
+/**
+ *  Groups by a derived key of what the expression `by` comes to: `{ key, ids, bin }`
+ *  per group.
+ */
 {
     kind: "groupBy";
-    field: string;
+    by: string;
     key: KeySpec;
 } | 
 /**
- *  Counts by a derived key of each field, with how many distinct locations the groups
- *  cover, one result per field.
+ *  Counts by a derived key of each expression in `by`, with how many distinct locations
+ *  the groups cover, one result per expression.
  */
 {
     kind: "countBy";
-    fields: string[];
+    by: string[];
     key: KeySpec;
 } | 
 /**  How many locations hold a value for each field, key-sorted. */
@@ -1324,6 +1346,13 @@ type ChangeEvent = {
     /**  How the derived state moved, as a JSON Patch over what the window holds. */
     patch: PatchOp[];
 } & Keys<number>;
+/**  What a check of typed text found. @unstable */
+type Checked = {
+    /**  Why the text does not parse. */
+    error: ExprError | null;
+    /**  A field the text reads that the open map does not have. */
+    unknownField: string | null;
+};
 /**  A map in this app copied from another app's, and where it came from. @unstable */
 type CollabCopy = {
     /**  This app's map. */
@@ -2023,8 +2052,9 @@ type LocationOp =
     value: unknown;
 } | 
 /**
- *  Assign `key = expr(location)` per location. A location where the expression cannot evaluate (a
- *  missing or non-numeric field, a non-finite result) is reported back by id.
+ *  Assign `key = expr(location)` per location. A location where the expression comes to
+ *  nothing the field can hold (a missing field, a non-finite result, text for a number
+ *  field) is reported back by id.
  */
 {
     kind: "expr";
@@ -2127,8 +2157,9 @@ type MapPreferences = {
      */
     duplicateScore?: string | null;
     /**
-     *  The order a review pass walks its worklist: a field expression scoring the location,
-     *  highest first. `null` (or blank) keeps the order the selection resolved in.
+     *  The order a review pass walks its worklist: a score walked highest first, or
+     *  `asc(score)` for lowest first. `null` (or blank) keeps the order the selection
+     *  resolved in.
      */
     reviewOrder?: string | null;
     /**  Whether a bulk pin resolves pano ids before pinning. */
@@ -3956,8 +3987,6 @@ declare const Editor: {
 
 /** An expression reading the field `key`, whatever characters it holds. @api @unstable */
 declare const fieldExpr: (key: string) => string;
-/** An expression for one literal value. @api @unstable */
-declare const litExpr: (value: string | number | boolean | null) => string;
 
 /** Rename or remove metadata fields across the map. @api */
 declare const Field$1: {
@@ -5898,13 +5927,13 @@ declare function fetchBounds(selector: Selector): Promise<[number, number, numbe
 declare function sampleFrom(selector: Selector, n: number): Promise<number[]>;
 /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "values", field })`. @api @unstable */
 declare function fieldValues(selector: Selector, field: string): Promise<string[]>;
-/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", fields: [field], key })`. @api @unstable */
+/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", by: [MMA.fieldExpr(field)], key })`. @api @unstable */
 declare function countBy(selector: Selector, field: string, key: KeySpec): Promise<CountBy>;
 /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "coverage" })`. @api @unstable */
 declare function coverage(selector: Selector): Promise<[string, number][]>;
 /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "columns", fields })`. @api @unstable */
 declare function fetchColumns(selector: Selector, fields: string[]): Promise<unknown[][]>;
-/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", field, key })`. @api @unstable */
+/** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", by: MMA.fieldExpr(field), key })`. @api @unstable */
 declare function partition(field: string, key: KeySpec, selector: Selector): Promise<PartitionBucket[]>;
 /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "locations" })`. @api @unstable */
 declare function fetchLocations(selector: Selector): Promise<Location[]>;
@@ -7233,12 +7262,14 @@ declare function ToolBlock(props: ToolBlockProps): react.JSX.Element;
 export type Side = "top" | "bottom" | "left" | "right";
 export type Align = "start" | "center" | "end";
 /** Shows `content` as a tooltip when its child is hovered. The child is not wrapped. */
-declare function Tooltip({ content, side, align, children, }: {
+declare function Tooltip({ content, side, align, open, children, }: {
     content: string;
     side?: Side;
     align?: Align;
+    /** Shows the tooltip while true and hides it while false, whether or not it is hovered. */
+    open?: boolean;
     children: ReactElement;
-}): ReactElement<Record<string, unknown>, string | react.JSXElementConstructor<any>>;
+}): react.JSX.Element;
 
 /** Shared UI primitives for plugin sidebars and dialogs. @api */
 declare const ui: {
@@ -7493,8 +7524,6 @@ export type EditorApi = {
 export type ExprApi = {
     /** An expression reading the field `key`, whatever characters it holds. @unstable */
     fieldExpr: typeof fieldExpr;
-    /** An expression for one literal value. @unstable */
-    litExpr: typeof litExpr;
 };
 export type FieldApi = {
     /** Rename or remove metadata fields across the map. */
@@ -7601,7 +7630,7 @@ export type LegacyApi = {
     commitMap: typeof commitMap;
     /** @deprecated v0.12.0. Use `MMA.Maps.copyName`. @unstable */
     copyName: typeof copyName;
-    /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", fields: [field], key })`. @unstable */
+    /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "countBy", by: [MMA.fieldExpr(field)], key })`. @unstable */
     countBy: typeof countBy;
     /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "count" })`. @unstable */
     countIn: typeof countIn;
@@ -7717,7 +7746,7 @@ export type LegacyApi = {
     openScratchMap: typeof openScratchMap;
     /** @deprecated v0.12.0. Use `MMA.Editor.openImport`. @unstable */
     openStagedLocation: typeof openStagedLocation;
-    /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", field, key })`. @unstable */
+    /** @deprecated v0.11.3. Use `MMA.Query.read(selector, { kind: "groupBy", by: MMA.fieldExpr(field), key })`. @unstable */
     partition: typeof partition;
     /** @deprecated v0.12.0. Use `MMA.Location.duplicateGroups`. @unstable */
     previewDuplicateGroups: typeof previewDuplicateGroups;
@@ -8193,4 +8222,4 @@ declare global {
 }
 
 export type { MMA, MMA as MMAApi, commands, events };
-export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapFootprint, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };
+export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, Checked, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapFootprint, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };

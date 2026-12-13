@@ -9,8 +9,7 @@ use crate::store::maps;
 use crate::types::{wire_str_enum, AppError, AppResult, Location, RawExtra};
 use crate::util;
 use mma_algebra::{
-    number_value, same_field_value, Change, Counts, Delta, Edit, Id, Keys, Layer, Op, Patch,
-    PatchOp, Patchable,
+    same_field_value, Change, Counts, Delta, Edit, Id, Keys, Layer, Op, Patch, PatchOp, Patchable,
 };
 use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
@@ -441,8 +440,9 @@ pub enum LocationOp {
         #[specta(type = specta_typescript::Unknown)]
         value: serde_json::Value,
     },
-    /// Assign `key = expr(location)` per location. A location where the expression cannot evaluate (a
-    /// missing or non-numeric field, a non-finite result) is reported back by id.
+    /// Assign `key = expr(location)` per location. A location where the expression comes to
+    /// nothing the field can hold (a missing field, a non-finite result, text for a number
+    /// field) is reported back by id.
     Expr { key: String, expr: String },
     /// Add and remove list members. `add` wins if a value appears in both lists.
     /// Locations already in the requested state keep their member order.
@@ -458,7 +458,11 @@ pub enum LocationOp {
 impl LocationOp {
     /// The op with its expression parsed and leave granted for every key it writes, so a
     /// key the op cannot write is rejected before any row reports a change.
-    fn prepare<'o>(&'o self, fields: FieldRegistry<'_>) -> AppResult<Prepared<'o>> {
+    fn prepare<'o>(
+        &'o self,
+        fields: FieldRegistry<'_>,
+        names: &selections::Names,
+    ) -> AppResult<Prepared<'o>> {
         Ok(match self {
             Self::Set { key, value } => {
                 let to = fields.assign(key)?;
@@ -468,8 +472,9 @@ impl LocationOp {
                 Prepared::Set { to, value }
             }
             Self::Expr { key, expr } => Prepared::Expr {
-                expr: expr.parse()?,
+                expr: expr.parse::<Expr>()?.bind(names),
                 to: fields.assign(key)?,
+                holds: fields.get(key).map(|def| def.field_type.clone()),
             },
             Self::ListSet { key, add, remove } => Prepared::ListSet {
                 to: fields.assign(key)?,
@@ -500,6 +505,8 @@ enum Prepared<'o> {
     Expr {
         to: FieldWriter<'o>,
         expr: Expr,
+        /// The type of the field written, when one is declared.
+        holds: Option<maps::FieldType>,
     },
     Move {
         from: FieldWriter<'o>,
@@ -718,7 +725,7 @@ impl LocationOp {
                     return Ok((Vec::new(), Vec::new()));
                 }
             }
-            let op = self.prepare(FieldRegistry::new(&fields))?;
+            let op = self.prepare(FieldRegistry::new(&fields), scope.names())?;
             let (mut edits, mut failed) = (Vec::new(), Vec::new());
             for row in scope.rows() {
                 let id = row.id();
@@ -729,12 +736,10 @@ impl LocationOp {
                             writes.push((*to, (*value).clone()));
                         }
                     }
-                    Prepared::Expr { to, expr } => {
-                        let value = expr.number(&row).and_then(|v| match v {
-                            _ if !to.is_flag() => Some(number_value(v)),
-                            0.0 => Some(serde_json::Value::Bool(false)),
-                            1.0 => Some(serde_json::Value::Bool(true)),
-                            _ => None,
+                    Prepared::Expr { to, expr, holds } => {
+                        let value = expr.value(&row).and_then(|value| match holds {
+                            Some(holds) => holds.coerce(value),
+                            None => Some(value),
                         });
                         match value {
                             None => failed.push(id),
@@ -813,43 +818,48 @@ impl SetOp {
     /// The edits this op makes on the rows `selector` matches where `at` points, as a whole.
     fn plan(&self, at: &mut Targeted<'_>, selector: &Selector) -> AppResult<Vec<Edit<Location>>> {
         match self {
-            SetOp::Merge { groups, score } => selections::parse_duplicate_score(score.as_deref())
-                .and_then(|score| {
-                    let allowed = at.scope(selector).read(|scope| scope.ids());
-                    let mut seen = HashSet::new();
-                    let mut edits = Vec::new();
-                    for group in groups {
-                        let ids: BTreeSet<Id<Location>> = group
-                            .iter()
-                            .copied()
-                            .filter(|id| allowed.contains(*id))
-                            .collect();
-                        if ids.iter().any(|id| !seen.insert(*id)) {
-                            return Err(AppError::from("merge groups must be disjoint"));
-                        }
-                        let members: Vec<Location> =
-                            ids.into_iter().filter_map(|id| at.get(id)).collect();
-                        if members.len() < 2 {
-                            continue;
-                        }
-                        let survivor = merge_group(at.store.registry(), &members, &score);
-                        edits.extend(
-                            members
+            SetOp::Merge { groups, score } => {
+                selections::parse_duplicate_score(score.as_deref(), &at.store.names()).and_then(
+                    |score| {
+                        let allowed = at.scope(selector).read(|scope| scope.ids());
+                        let mut seen = HashSet::new();
+                        let mut edits = Vec::new();
+                        for group in groups {
+                            let ids: BTreeSet<Id<Location>> = group
                                 .iter()
-                                .filter(|m| m.id != survivor.id)
-                                .map(|m| Op::Remove(m.id)),
-                        );
-                        edits.push(Op::Set(survivor));
-                    }
-                    Ok(edits)
-                }),
+                                .copied()
+                                .filter(|id| allowed.contains(*id))
+                                .collect();
+                            if ids.iter().any(|id| !seen.insert(*id)) {
+                                return Err(AppError::from("merge groups must be disjoint"));
+                            }
+                            let members: Vec<Location> =
+                                ids.into_iter().filter_map(|id| at.get(id)).collect();
+                            if members.len() < 2 {
+                                continue;
+                            }
+                            let survivor = merge_group(at.store.registry(), &members, &score);
+                            edits.extend(
+                                members
+                                    .iter()
+                                    .filter(|m| m.id != survivor.id)
+                                    .map(|m| Op::Remove(m.id)),
+                            );
+                            edits.push(Op::Set(survivor));
+                        }
+                        Ok(edits)
+                    },
+                )
+            }
             SetOp::PruneDuplicates { distance, score } => {
-                selections::parse_duplicate_score(score.as_deref()).map(|score| {
-                    selections::prune_duplicates(&at.rows(selector), *distance, &score)
-                        .into_iter()
-                        .map(Op::Remove)
-                        .collect()
-                })
+                selections::parse_duplicate_score(score.as_deref(), &at.store.names()).map(
+                    |score| {
+                        selections::prune_duplicates(&at.rows(selector), *distance, &score)
+                            .into_iter()
+                            .map(Op::Remove)
+                            .collect()
+                    },
+                )
             }
         }
     }

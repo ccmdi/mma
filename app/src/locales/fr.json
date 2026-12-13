@@ -259,7 +259,6 @@
 	"Conflicts resolved": "Conflits résolus",
 	"Connection": "Connexion",
 	"Constant on screen": "Constant à l'écran",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "Constante ou expression sur les champs (par ex. sunAzimuth, drivingDirection, lat).",
 	"Contains": "Contient",
 	"Context menu": "Menu contextuel",
 	"Cool-Warm": "Froid-Chaud",
@@ -1239,7 +1238,6 @@
 	"Score": "Score",
 	"Score:": "Score :",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "Note chaque doublon ; celui qui a le score le plus élevé est conservé lors d'une fusion ou d'un élagage. La fusion conserve de toute façon toutes les étiquettes, et en cas d'égalité le plus ancien l'emporte.",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "Note chaque emplacement ; une passe de révision les parcourt du score le plus élevé au plus bas. Vide, elle les révise dans l'ordre de résolution de la sélection.",
 	"Scoring": "Notation",
 	"Scratch map": "Carte brouillon",
 	"Screenshot button": "Bouton de capture d'écran",
@@ -1876,5 +1874,10 @@
 	"{rate}/s": "{rate}/s",
 	"{selected} of {total} selected ({locations} locations)": "{selected} sur {total} sélectionnés ({locations} lieux)",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} est la valeur projetée, {field} le libellé du champ. Un / crée un dossier.",
-	"{name}() takes a field name": "{name}() attend un nom de champ"
+	"{name}() takes a field name": "{name}() attend un nom de champ",
+	"Compute the value with an expression": "Calculer la valeur avec une expression",
+	"Expression...": "Expression...",
+	"No field is named \"{name}\"": "Aucun champ ne s'appelle « {name} »",
+	"Count range": "Plage de nombre",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "Note chaque lieu ; la revue les parcourt du plus élevé au plus bas, ou du plus bas au plus élevé avec asc(score). Vide, ils sont revus dans l'ordre de la sélection."
 }

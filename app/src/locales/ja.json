@@ -239,7 +239,6 @@
 	"Conflicts resolved": "競合を解決",
 	"Connection": "接続",
 	"Constant on screen": "画面上で一定",
-	"Constant or expression over fields (e.g. sunAzimuth, drivingDirection, lat).": "定数、またはフィールドを使った式です（例: sunAzimuth、drivingDirection、lat）。",
 	"Contains": "含む",
 	"Context menu": "コンテキストメニュー",
 	"Cool-Warm": "寒色-暖色",
@@ -1159,7 +1158,6 @@
 	"Score": "Score",
 	"Score:": "スコア:",
 	"Scores every duplicate; the highest is the one kept when duplicates are merged or pruned. Merging keeps all tags either way, and ties go to the oldest.": "重複ごとにスコアを付け、統合や間引きの際は最高スコアのものが残ります。統合ではいずれにせよタグはすべて保持され、同点の場合は最も古いものが優先されます。",
-	"Scores every location; a review pass walks them highest first. Blank reviews them in the order the selection resolved.": "各ロケーションにスコアを付け、レビューはスコアの高い順に進みます。空欄の場合は選択が解決された順にレビューします。",
 	"Scoring": "スコアリング",
 	"Scratch map": "スクラッチマップ",
 	"Screenshot button": "スクリーンショットボタン",
@@ -1732,5 +1730,10 @@
 	"{rate}/s": "{rate}/秒",
 	"{selected} of {total} selected ({locations} locations)": "{total} 件中 {selected} 件を選択（{locations} 地点）",
 	"{value} is the projected value, {field} the field label. A / makes a folder.": "{value} は投影された値、{field} はフィールド名です。/ でフォルダーになります。",
-	"{name}() takes a field name": "{name}() にはフィールド名が必要です"
+	"{name}() takes a field name": "{name}() にはフィールド名が必要です",
+	"Compute the value with an expression": "式で値を計算",
+	"Expression...": "式...",
+	"No field is named \"{name}\"": "「{name}」という名前のフィールドはありません",
+	"Count range": "件数の範囲",
+	"Scores every location; a review pass walks them highest first, or lowest first as asc(score). Blank reviews them in the order the selection resolved.": "各ロケーションを採点します。レビューは高い順にたどり、asc(score) と書くと低い順になります。空欄の場合は選択が解決された順にレビューします。"
 }

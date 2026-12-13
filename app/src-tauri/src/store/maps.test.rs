@@ -1529,3 +1529,22 @@ fn moving_a_folder_rebases_subfolders_and_spares_prefix_siblings() {
         ]
     );
 }
+
+#[test]
+fn a_value_is_shaped_by_the_type_of_the_field_it_lands_in() {
+    use serde_json::json;
+    let coerce = |kind: FieldType, value: serde_json::Value| kind.coerce(value);
+    assert_eq!(coerce(FieldType::Number, json!(true)), Some(json!(1)));
+    assert_eq!(coerce(FieldType::Number, json!("12")), Some(json!(12)));
+    assert_eq!(coerce(FieldType::Number, json!("high")), None);
+    assert_eq!(coerce(FieldType::Boolean, json!(1)), Some(json!(true)));
+    assert_eq!(coerce(FieldType::Boolean, json!("0")), Some(json!(false)));
+    assert_eq!(coerce(FieldType::Boolean, json!(2)), None);
+    assert_eq!(
+        coerce(FieldType::String, json!("high")),
+        Some(json!("high"))
+    );
+    assert_eq!(coerce(FieldType::Enum, json!(5)), Some(json!("5")));
+    assert_eq!(coerce(FieldType::String, json!(true)), None);
+    assert_eq!(coerce(FieldType::Array, json!("a")), None);
+}

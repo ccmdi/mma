@@ -136,12 +136,13 @@ pub struct Scored {
 /// the map settings input shows when a map states no preference of its own.
 pub const DEFAULT_DUPLICATE_SCORE: &str = "tagCount + has(panoId) + loadAsPanoId + (heading != 0)";
 
-/// The map's duplicate preference, or the built-in default when it states none. Merge
-/// and prune both rank through this, so a map has one answer to "which duplicate is the
-/// better one", not two.
-pub fn parse_duplicate_score(src: Option<&str>) -> AppResult<Expr> {
+/// The map's duplicate preference as `names` reads it, or the built-in default when it
+/// states none. Merge and prune both rank through this, so a map has one answer to "which
+/// duplicate is the better one", not two.
+pub fn parse_duplicate_score(src: Option<&str>, names: &Names) -> AppResult<Expr> {
     let src = src.map(str::trim).filter(|s| !s.is_empty());
-    Ok(src.unwrap_or(DEFAULT_DUPLICATE_SCORE).parse::<Expr>()?)
+    let score: Expr = src.unwrap_or(DEFAULT_DUPLICATE_SCORE).parse()?;
+    Ok(score.bind(names))
 }
 
 /// Which of two duplicates is the better one to keep, greatest first. `created_at` and

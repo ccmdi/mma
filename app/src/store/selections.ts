@@ -13,7 +13,8 @@ import type {
 } from "@/bindings.gen";
 import type { Selector } from "@/types";
 import { cmd } from "@/lib/commands";
-import { getFieldDef, fieldValueLabel } from "@/lib/data/fieldDefRegistry";
+import { getFieldDef, fieldLabel, fieldValueLabel } from "@/lib/data/fieldDefRegistry";
+import { fieldOfExpr } from "@/store/expr";
 import { formatDistance, localDateTime, utcDateTime } from "@/lib/util/format";
 import { unionTuple, type Variant } from "@/types/util";
 import { validationCategory } from "@/lib/sv/validationCategories";
@@ -264,8 +265,8 @@ export const SELECTIONS: { [K in Selector["type"]]: SelectionDescriptor<K> } = {
 	},
 	Ranked: {
 		label: (s) => {
-			const fieldDef = getFieldDef(s.expr);
-			const by = fieldDef?.label ? t(fieldDef.label) : s.expr;
+			const field = fieldOfExpr(s.expr);
+			const by = field == null ? s.expr : fieldLabel(field);
 			if (s.k == null) return t("Ranked by {field}", { field: by });
 			return s.ascending
 				? t("Bottom {k} by {field}", { k: s.k, field: by })
