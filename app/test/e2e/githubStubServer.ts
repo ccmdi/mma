@@ -6,7 +6,7 @@
  * GITHUB_API var), so a token stands for the same login on both sides.
  */
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { serveStub } from "./stubServer";
 
 export const GITHUB_STUB_DEFAULT_PORT = 4602;
 
@@ -42,15 +42,5 @@ export async function startGithubStub(
 		res.end(payload);
 	});
 
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, "127.0.0.1", resolve);
-	});
-	const actual = (server.address() as AddressInfo).port;
-	log(`[github-stub] listening on http://127.0.0.1:${actual}`);
-
-	return {
-		port: actual,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
+	return serveStub(server, port, "github-stub", log);
 }

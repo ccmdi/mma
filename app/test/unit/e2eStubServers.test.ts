@@ -1,5 +1,7 @@
+import net, { type AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startGgStub, GG_STUB_CONTROL_PATH, type GgStub } from "../e2e/ggStubServer";
+import { startGithubStub } from "../e2e/githubStubServer";
 import {
 	startSvStub,
 	SV_STUB_FAULTS_PATH,
@@ -235,5 +237,26 @@ describe("Street View stub control and scale accounting", () => {
 		).toEqual([]);
 		expect(server.served()).toBe(1);
 		expect(server.hits).toHaveLength(1);
+	});
+});
+
+describe("every stub server", () => {
+	it.each([
+		["GeoGuessr", startGgStub],
+		["Street View", startSvStub],
+		["GitHub", startGithubStub],
+	] as const)("the %s stub never serves on a port fetch refuses", async (_, start) => {
+		await expect(start(6000, () => {})).rejects.toThrow("6000");
+		const address = net.Server.prototype.address;
+		const handedOut = vi.spyOn(net.Server.prototype, "address");
+		handedOut.mockImplementationOnce(function (this: net.Server) {
+			return { ...(address.call(this) as AddressInfo), port: 6000 };
+		});
+		const server = await start(0, () => {});
+		handedOut.mockRestore();
+		servers.push(server);
+
+		expect(server.port).not.toBe(6000);
+		await (await fetch(origin(server))).text();
 	});
 });

@@ -11,7 +11,7 @@
  * paths below rather than by touching this object.
  */
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { serveStub } from "./stubServer";
 
 export const GG_STUB_DEFAULT_PORT = 4601;
 
@@ -139,15 +139,5 @@ export async function startGgStub(
 		});
 	});
 
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, "127.0.0.1", resolve);
-	});
-	const actual = (server.address() as AddressInfo).port;
-	log(`[gg-stub] listening on http://127.0.0.1:${actual}`);
-
-	return {
-		port: actual,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
+	return serveStub(server, port, "gg-stub", log);
 }

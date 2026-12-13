@@ -8,7 +8,7 @@
  * are answered by the same builders the webview uses.
  */
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import { serveStub } from "./stubServer";
 import { svMockCore, type SvMockConfig } from "./svMockCore";
 import { loadNetModel } from "./svLatency";
 
@@ -110,17 +110,5 @@ export async function startSvStub(
 		});
 	});
 
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, "127.0.0.1", resolve);
-	});
-	const actual = (server.address() as AddressInfo).port;
-	log(`[sv-stub] listening on http://127.0.0.1:${actual}`);
-
-	return {
-		port: actual,
-		hits,
-		served: () => served,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
+	return { ...(await serveStub(server, port, "sv-stub", log)), hits, served: () => served };
 }
