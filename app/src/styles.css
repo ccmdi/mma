@@ -4908,6 +4908,43 @@ body {
 	flex-direction: column;
 	gap: 8px;
 }
+.settings-data-folder {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.25rem;
+}
+.settings-data-folder > :first-child {
+	flex: 1;
+	min-width: 0;
+	margin-right: 0.25rem;
+}
+.settings-data-folder__path {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+	padding: 0.125rem 0.5rem;
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+	overflow-wrap: anywhere;
+	background: var(--surface-1);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-2);
+}
+.settings-data-folder__action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 2rem;
+	height: 2rem;
+	line-height: calc(2rem - 2px);
+	background-color: var(--surface-3);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-2);
+}
+.settings-data-folder__action:hover:not(:disabled) {
+	background-image: linear-gradient(var(--hover), var(--hover));
+}
 .setting-row {
 	display: flex;
 	align-items: center;

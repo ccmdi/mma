@@ -60,6 +60,8 @@ import {
 	mdiAlertCircleOutline,
 	mdiApplicationOutline,
 	mdiFlaskOutline,
+	mdiFolderOpenOutline,
+	mdiFolderSwapOutline,
 	mdiGoogleStreetView,
 	mdiKeyboardOutline,
 	mdiMapOutline,
@@ -67,6 +69,7 @@ import {
 	mdiPencilOutline,
 	mdiPuzzleOutline,
 	mdiRefresh,
+	mdiRestore,
 	mdiWrenchOutline,
 } from "@mdi/js";
 import {
@@ -1249,19 +1252,35 @@ function DataBody() {
 
 	return (
 		<Aux match="data location folder storage">
-			<div className="settings-aux__col">
+			<div className="settings-data-folder">
 				{located.status === "error" ? (
 					<Notice tone="error">{located.error.message}</Notice>
 				) : (
-					<code className="code-block">{loc?.path ?? <Spinner />}</code>
+					<code className="settings-data-folder__path">{loc?.path ?? <Spinner />}</code>
 				)}
-				<div className="settings-aux__row">
-					<Button onClick={() => void pick()}>{t("Change folder...")}</Button>
-					<Button onClick={() => void cmd.openDataFolder()}>{t("Open data folder")}</Button>
-					{loc?.is_custom && (
-						<Button onClick={() => setPending(null)}>{t("Reset to default")}</Button>
-					)}
-				</div>
+				<IconButton
+					className="settings-data-folder__action"
+					icon={mdiFolderSwapOutline}
+					size={18}
+					label={t("Change folder...")}
+					onClick={() => void pick()}
+				/>
+				<IconButton
+					className="settings-data-folder__action"
+					icon={mdiFolderOpenOutline}
+					size={18}
+					label={t("Open data folder")}
+					onClick={() => void cmd.openDataFolder()}
+				/>
+				{loc?.is_custom && (
+					<IconButton
+						className="settings-data-folder__action"
+						icon={mdiRestore}
+						size={18}
+						label={t("Reset to default")}
+						onClick={() => setPending(null)}
+					/>
+				)}
 			</div>
 
 			<ConfirmDialog

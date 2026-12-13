@@ -320,6 +320,46 @@ describe("new map defaults", () => {
 	});
 });
 
+describe("data folder", () => {
+	beforeAll(async () => {
+		await initLocale("en");
+	});
+
+	afterEach(() => {
+		vi.mocked(cmd.getDataLocation).mockResolvedValue({
+			path: "/data",
+			default_path: "/data",
+			is_custom: false,
+		});
+	});
+
+	const actions = () => qa(".settings-data-folder button").map((b) => b.getAttribute("aria-label"));
+
+	it("keeps its actions in one row with the path, with no reset at the default", async () => {
+		await mount();
+		search("data folder");
+		expect(q(".settings-data-folder__path")?.textContent).toBe("/data");
+		expect(actions()).toEqual(["Change folder...", "Open data folder"]);
+
+		act(() =>
+			(q('.settings-data-folder button[aria-label="Open data folder"]') as HTMLElement).click(),
+		);
+		expect(cmd.openDataFolder).toHaveBeenCalled();
+	});
+
+	it("offers a reset to the default from a custom folder", async () => {
+		vi.mocked(cmd.getDataLocation).mockResolvedValue({
+			path: "/elsewhere",
+			default_path: "/data",
+			is_custom: true,
+		});
+		await mount();
+		search("data folder");
+		expect(q(".settings-data-folder__path")?.textContent).toBe("/elsewhere");
+		expect(actions()).toEqual(["Change folder...", "Open data folder", "Reset to default"]);
+	});
+});
+
 describe("compress data storage", () => {
 	beforeAll(async () => {
 		await initLocale("en");
