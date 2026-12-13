@@ -1312,7 +1312,7 @@ Open one of the duplicates pane's locations; closing it returns to the pane.
 
 #### Editor.openFrom
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 Editor.openFrom(
@@ -1345,7 +1345,7 @@ Open a plugin's sidebar (switches the editor pane to "plugin").
 
 #### Editor.point
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 Editor.point(id: number | null): void
@@ -5173,7 +5173,7 @@ Trigger a browser download from an in-memory Blob.
 
 ### fieldExpr
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 fieldExpr(key: string): string
@@ -5527,7 +5527,7 @@ Download the border dataset for `level` from the repository.
 
 #### cmd.exprError
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 cmd.exprError(src: string, grammar: Grammar): Promise<Checked>
@@ -5823,7 +5823,7 @@ The location a pasted Maps URL names, short links resolved.
 
 #### cmd.pluginFieldsSet
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 cmd.pluginFieldsSet(fields: { [key in string]: FieldDef }): Promise<null>
@@ -6111,7 +6111,7 @@ Close the open map, saving unsaved changes first.
 
 #### cmd.storeCollapseHistory
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 cmd.storeCollapseHistory(mapId: string): Promise<number>
@@ -6362,7 +6362,7 @@ List every saved selection rule (name, color, date), without their selector tree
 
 #### cmd.storeMapFootprints
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 cmd.storeMapFootprints(): Promise<MapFootprint[]>
@@ -9075,7 +9075,7 @@ React hook: all settings, re-rendering on any change.
 
 ### registerCommand
 
-`unstable` · unreleased
+`unstable` · since v0.13.5
 
 ```ts
 registerCommand(command: Command): () => void
