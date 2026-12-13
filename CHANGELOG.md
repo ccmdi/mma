@@ -1,3 +1,21 @@
+## v0.13.5 - 2026-12-13
+- Compress data storage in Settings frees disk space by dropping older map versions
+- Map history takes up to 3x less disk space for new versions
+- One expression language for filters, sorting, scores, setting values and applying tags: combine conditions, compare fields, count lists and use tag names
+- Ranges on circular fields wrap around, like 330 to 30
+- The duplicate locations screen updates as the map changes, shows what sets each location apart and can merge into any of them
+- The view lock shows as a padlock while locked, instead of a banner over the compass
+- Plugins can add their own commands
+- The data folder buttons sit beside the folder path
+- The heatmap starts hidden on maps that have never used it
+- Fixed a slow-loading location jumping back in front of the one you clicked after it
+- Fixed typing in the tag color hex field
+- Fixed tag colors shifting slightly each time they were saved
+- Fixed aliases, and folders holding aliases, not being reorderable
+- Fixed top N ranking nothing when sorted by a text field
+- Fixed browser keys like F11 and zoom not working in browser mode
+- Plugin API: `Query.read` groupBy and countBy take `by` instead of `field`/`fields`, and map settings' `aliases` values are now `{ tag, order }`
+
 ## v0.13.4 - 2026-12-01
 - Street View zooms out as wide as its panel allows, including very wide panels
 - The editor fills the window, without the empty band at the bottom
