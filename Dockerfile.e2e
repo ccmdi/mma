@@ -16,13 +16,18 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Chrome + matching chromedriver, for the web-serve suite (wdio.web.conf.ts).
-RUN curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
-    && apt-get update && apt-get install -y /tmp/chrome.deb \
-    && rm /tmp/chrome.deb && rm -rf /var/lib/apt/lists/* \
-    && CHROME_VER="$(google-chrome --version | grep -oE '[0-9]+(\.[0-9]+){3}')" \
-    && curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VER}/linux64/chromedriver-linux64.zip" -o /tmp/cd.zip \
+RUN CFT=https://storage.googleapis.com/chrome-for-testing-public \
+    && VER="$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_STABLE)" \
+    && curl -fsSL "$CFT/$VER/linux64/chrome-linux64.zip" -o /tmp/chrome.zip \
+    && curl -fsSL "$CFT/$VER/linux64/chromedriver-linux64.zip" -o /tmp/cd.zip \
+    && unzip -q /tmp/chrome.zip -d /opt \
     && unzip -j /tmp/cd.zip chromedriver-linux64/chromedriver -d /usr/local/bin \
-    && rm /tmp/cd.zip && chromedriver --version
+    && apt-get update \
+    && apt-get satisfy -y --no-install-recommends "$(paste -sd, /opt/chrome-linux64/deb.deps)" \
+    && apt-get install -y --no-install-recommends fonts-liberation \
+    && rm -rf /tmp/chrome.zip /tmp/cd.zip /var/lib/apt/lists/* \
+    && ln -s /opt/chrome-linux64/chrome /usr/bin/google-chrome \
+    && google-chrome --version && chromedriver --version
 
 # Rust
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
