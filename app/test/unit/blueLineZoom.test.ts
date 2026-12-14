@@ -66,6 +66,36 @@ describe("blueline tile plan", () => {
 		expect(xs).toHaveLength(500);
 	});
 
+	it("probe density scales the global and even shares, capped at every pixel", () => {
+		const quota = 600 * (32 / 256) ** 2;
+		expect(cellKeepRate(2_000, 0.25, 0, 2)).toBeCloseTo(0.5);
+		expect(cellKeepRate(2_000, 0.25, 0, 4)).toBe(1);
+		expect(cellKeepRate(2_000, 0.25, 0, 0.5)).toBeCloseTo(0.125);
+		expect(cellKeepRate(2_000, 0.25, 1, 2)).toBeCloseTo((quota * 2) / 2_000);
+		expect(cellKeepRate(2_000, 0.25, 1, 8)).toBeCloseTo((quota * 8) / 2_000);
+		expect(cellKeepRate(2, 0.25, 1, 0.25)).toBe(1);
+		expect(cellKeepRate(2_000, 0.25, 0.5, 4)).toBeGreaterThan(cellKeepRate(2_000, 0.25, 0.5, 1));
+		expect(cellKeepRate(0, 0.25, 0.5, 4)).toBe(0);
+	});
+
+	it("a high probe density thins fewer pixels while a low one thins more", () => {
+		const keepAt = (density: number, roll: number) => {
+			const xs = Array.from({ length: 500 }, (_, i) => i % 32);
+			const ys = Array.from({ length: 500 }, (_, i) => (i / 32) | 0);
+			const random = Math.random;
+			Math.random = () => roll;
+			try {
+				thinCells(xs, ys, 0, 0.25, 0, density);
+			} finally {
+				Math.random = random;
+			}
+			return xs.length;
+		};
+		expect(keepAt(0.5, 0.2)).toBe(0);
+		expect(keepAt(1, 0.2)).toBe(500);
+		expect(keepAt(2, 0.3)).toBe(500);
+	});
+
 	it("a small region already at its finest zoom keeps every pixel", () => {
 		const base = calculateZoom(SMALL, 50);
 		const fine = calculateZoom(SMALL, 150);

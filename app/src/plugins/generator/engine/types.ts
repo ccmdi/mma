@@ -63,6 +63,9 @@ export interface GeneratorSettings {
 	/** How coverage-mode probes allocate over the road network: proportional to road
 	 *  density, evenly per area, or halfway between. */
 	distribution: CoverageDistribution;
+	/** Multiplier on Coverage's default probe supply: 1 keeps the default plan, higher
+	 *  values thin fewer coverage pixels and probe more, lower values probe less. */
+	probeDensity: number;
 	samplingMode: SamplingMode;
 }
 
@@ -73,7 +76,7 @@ export type CountSamplingPlan =
 	| { mode: "random" }
 	| { mode: "poisson" }
 	| { mode: "grid" }
-	| { mode: "blueline"; distribution: CoverageDistribution }
+	| { mode: "blueline"; distribution: CoverageDistribution; probeDensity: number }
 	| { mode: "kernels" };
 
 export type GenerationPlan =
@@ -150,12 +153,21 @@ export const DEFAULT_SETTINGS: GeneratorSettings = {
 	zoomLevel: 0,
 	samplingMode: "random",
 	distribution: "density",
+	probeDensity: 1,
 };
+
+/** Bounds of the Coverage probe-density multiplier. */
+export const PROBE_DENSITY = { min: 0.25, max: 8, step: 0.25 } as const;
 
 const SAMPLING_MODES = new Set<SamplingMode>(["random", "poisson", "grid", "blueline", "kernels"]);
 const COVERAGE_DISTRIBUTIONS = new Set<CoverageDistribution>(["density", "balanced", "even"]);
 const validSpacing = (value: unknown): value is number =>
 	typeof value === "number" && Number.isFinite(value) && value >= 10 && value <= 1_000_000;
+const validProbeDensity = (value: unknown): value is number =>
+	typeof value === "number" &&
+	Number.isFinite(value) &&
+	value >= PROBE_DENSITY.min &&
+	value <= PROBE_DENSITY.max;
 
 export function normalizeGeneratorSettings(saved: unknown): GeneratorSettings {
 	const value = saved && typeof saved === "object" ? (saved as Partial<GeneratorSettings>) : {};
@@ -170,6 +182,9 @@ export function normalizeGeneratorSettings(saved: unknown): GeneratorSettings {
 		distribution: COVERAGE_DISTRIBUTIONS.has(settings.distribution)
 			? settings.distribution
 			: DEFAULT_SETTINGS.distribution,
+		probeDensity: validProbeDensity(value.probeDensity)
+			? value.probeDensity
+			: DEFAULT_SETTINGS.probeDensity,
 	};
 }
 
@@ -186,7 +201,13 @@ export function buildGenerationPlan(settings: GeneratorSettings): GenerationPlan
 	return settings.samplingMode === "blueline"
 		? {
 				objective: "count",
-				sampling: { mode: "blueline", distribution: settings.distribution },
+				sampling: {
+					mode: "blueline",
+					distribution: settings.distribution,
+					probeDensity: validProbeDensity(settings.probeDensity)
+						? settings.probeDensity
+						: DEFAULT_SETTINGS.probeDensity,
+				},
 			}
 		: { objective: "count", sampling: { mode: settings.samplingMode } };
 }

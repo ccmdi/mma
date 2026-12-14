@@ -1,4 +1,4 @@
-import type { GeneratorSettings } from "../engine/types";
+import { PROBE_DENSITY, type GeneratorSettings } from "../engine/types";
 import { DatePicker } from "@/components/primitives/DatePicker";
 import { NSelect } from "@/components/primitives/NSelect";
 import { Radio } from "@/components/primitives/Radio";
@@ -381,18 +381,29 @@ export function SettingsPanel({
 					</div>
 				)}
 				{settings.objective === "count" && settings.samplingMode === "blueline" && (
-					<div className="generator-settings__number">
-						{t("Allocation")}
-						<SegmentedControl
-							value={settings.distribution}
-							onChange={(v) => set("distribution", v as GeneratorSettings["distribution"])}
-							options={[
-								{ value: "density", label: t("Road density"), disabled: running },
-								{ value: "balanced", label: t("Balanced"), disabled: running },
-								{ value: "even", label: t("Area balanced"), disabled: running },
-							]}
+					<>
+						<div className="generator-settings__number">
+							{t("Allocation")}
+							<SegmentedControl
+								value={settings.distribution}
+								onChange={(v) => set("distribution", v as GeneratorSettings["distribution"])}
+								options={[
+									{ value: "density", label: t("Road density"), disabled: running },
+									{ value: "balanced", label: t("Balanced"), disabled: running },
+									{ value: "even", label: t("Area balanced"), disabled: running },
+								]}
+							/>
+						</div>
+						<NumberField
+							label={t("Probe density (×)")}
+							value={settings.probeDensity}
+							onChange={(v) => set("probeDensity", v)}
+							min={PROBE_DENSITY.min}
+							max={PROBE_DENSITY.max}
+							step={PROBE_DENSITY.step}
+							disabled={running}
 						/>
-					</div>
+					</>
 				)}
 				<Checkbox
 					checked={settings.oneCountryAtATime}

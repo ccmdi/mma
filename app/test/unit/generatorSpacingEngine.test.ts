@@ -9,12 +9,14 @@ const h = vi.hoisted(() => ({
 		{ lat: 3, lng: 3 },
 	],
 	nearResolvers: [] as (() => void)[],
+	plans: [] as unknown[],
 }));
 
 vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock());
 vi.mock("@/plugins/generator/engine/blueLineSampler", () => ({
 	DISTRIBUTION_EVENNESS: { density: 0, balanced: 0.5, even: 1 },
-	blueLineSource: () => {
+	blueLineSource: (_polygon: PolygonGeometry, plan: unknown) => {
+		h.plans.push(plan);
 		let next = 0;
 		return {
 			take: async (n: number) => h.points.slice(next, (next += n)),
@@ -154,6 +156,33 @@ describe("spacing generation", () => {
 		for (const resolve of h.nearResolvers) resolve();
 		await run;
 		expect(subject.found).toHaveLength(3);
+	});
+
+	it("passes the Coverage allocation and probe density into the sampler", async () => {
+		h.plans = [];
+		const engine = new GenerationEngine(
+			{
+				...DEFAULT_SETTINGS,
+				objective: "count",
+				samplingMode: "blueline",
+				distribution: "balanced",
+				probeDensity: 2.5,
+				rejectUnofficial: false,
+				rejectDateless: false,
+				rejectNoDescription: false,
+			},
+			[region(1)],
+			{
+				onLocationsFound: () => {},
+				onProgress: () => {},
+				onRegionComplete: () => {},
+				onDone: () => {},
+			},
+		);
+
+		await engine.start();
+
+		expect(h.plans).toEqual([{ type: "allocation", evenness: 0.5, probeDensity: 2.5 }]);
 	});
 
 	it("does not finish before its final location batch is written", async () => {

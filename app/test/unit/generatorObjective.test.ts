@@ -45,4 +45,21 @@ describe("generator objectives", () => {
 			sampling: { mode: "blueline", spacing: 1_000 },
 		});
 	});
+
+	it("defaults and repairs the Coverage probe density multiplier", () => {
+		expect(normalizeGeneratorSettings({}).probeDensity).toBe(1);
+		for (const bad of [0, 0.1, 9, NaN, Infinity, "2"]) {
+			expect(normalizeGeneratorSettings({ probeDensity: bad }).probeDensity).toBe(1);
+		}
+		const settings = normalizeGeneratorSettings({
+			samplingMode: "blueline",
+			distribution: "balanced",
+			probeDensity: 2.5,
+		});
+		expect(settings.probeDensity).toBe(2.5);
+		expect(buildGenerationPlan(settings)).toEqual({
+			objective: "count",
+			sampling: { mode: "blueline", distribution: "balanced", probeDensity: 2.5 },
+		});
+	});
 });

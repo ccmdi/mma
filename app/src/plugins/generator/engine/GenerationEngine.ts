@@ -49,7 +49,7 @@ const SEED_DELAY = 50;
 
 type FiniteSampling =
 	| { mode: "poisson" | "grid" }
-	| { mode: "blueline"; distribution: CoverageDistribution }
+	| { mode: "blueline"; distribution: CoverageDistribution; probeDensity: number }
 	| { mode: "blueline"; spacing: number };
 
 const SILENT: GenerationCallbacks = {
@@ -384,6 +384,7 @@ export class GenerationEngine {
 				: blueLineSource(region.polygon, {
 						type: "allocation",
 						evenness: DISTRIBUTION_EVENNESS[sampling.distribution],
+						probeDensity: sampling.probeDensity,
 					});
 		}
 		if (sampling.mode === "poisson") {

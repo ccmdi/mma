@@ -34,11 +34,18 @@ const EVEN_CELL_POINTS = 600 * (CELL_PX / TILE_SIZE) ** 2;
 export const DISTRIBUTION_EVENNESS = { density: 0, balanced: 0.5, even: 1 } as const;
 
 /** A cell's pixel keep-probability: density keeps `globalKeep` everywhere, even aims
- *  at a flat point count per cell, and `evenness` blends between them. */
-export function cellKeepRate(rawCount: number, globalKeep: number, evenness: number): number {
+ *  at a flat point count per cell, and `evenness` blends between them. `probeDensity`
+ *  scales both shares, each capped at keeping every pixel. */
+export function cellKeepRate(
+	rawCount: number,
+	globalKeep: number,
+	evenness: number,
+	probeDensity = 1,
+): number {
 	if (rawCount === 0) return 0;
-	const even = Math.min(1, EVEN_CELL_POINTS / rawCount);
-	return (1 - evenness) * globalKeep + evenness * even;
+	const global = Math.min(1, globalKeep * probeDensity);
+	const even = Math.min(1, (EVEN_CELL_POINTS * probeDensity) / rawCount);
+	return (1 - evenness) * global + evenness * even;
 }
 
 /** Thins scanned pixels cell by cell, so a flat share holds inside a tile instead of one
@@ -49,8 +56,9 @@ export function thinCells(
 	from: number,
 	globalKeep: number,
 	evenness: number,
+	probeDensity = 1,
 ) {
-	if (evenness === 0 && globalKeep >= 1) return;
+	if (evenness === 0 && globalKeep * probeDensity >= 1) return;
 	const cellOf = (i: number) => ((xs[i] / CELL_PX) | 0) * 2 ** 20 + ((ys[i] / CELL_PX) | 0);
 	const counts = new Map<number, number>();
 	for (let i = from; i < xs.length; i++) {
@@ -59,7 +67,7 @@ export function thinCells(
 	}
 	let w = from;
 	for (let i = from; i < xs.length; i++) {
-		if (Math.random() < cellKeepRate(counts.get(cellOf(i))!, globalKeep, evenness)) {
+		if (Math.random() < cellKeepRate(counts.get(cellOf(i))!, globalKeep, evenness, probeDensity)) {
 			xs[w] = xs[i];
 			ys[w] = ys[i];
 			w++;
@@ -285,9 +293,12 @@ async function clipToPolygon(
  *  everywhere, then the fine pass replaces each tile's coarse points as it lands. */
 export function blueLineSource(
 	polygon: PolygonGeometry,
-	plan: { type: "allocation"; evenness: number } | { type: "spacing"; spacing: number } = {
+	plan:
+		| { type: "allocation"; evenness: number; probeDensity: number }
+		| { type: "spacing"; spacing: number } = {
 		type: "allocation",
 		evenness: 0,
+		probeDensity: 1,
 	},
 	maxTilesPerAxis = MAX_TILES_PER_AXIS,
 ): PointSource {
@@ -302,7 +313,7 @@ export function blueLineSource(
 		const fine = calculateZoom(bounds, maxTilesPerAxis);
 		const coarse = calculateZoom(bounds, BASE_TILES_PER_AXIS);
 		const keep = keepRate(fine.zoom, coarse.zoom);
-		const evenness = plan.evenness;
+		const { evenness, probeDensity } = plan;
 		const finePerAxis = 2 ** fine.zoom;
 		const fineKey = (p: LatLng) => {
 			const w = latLngToWorld(p);
@@ -310,7 +321,7 @@ export function blueLineSource(
 			return t.y * finePerAxis + t.x;
 		};
 		log.info(
-			`[generator] Blue line: ${fine.cols * fine.rows} tiles (${fine.cols}x${fine.rows}) at zoom ${fine.zoom}, keeping ${Math.round(keep * 100)}% of pixels`,
+			`[generator] Blue line: ${fine.cols * fine.rows} tiles (${fine.cols}x${fine.rows}) at zoom ${fine.zoom}, keeping ${Math.round(keep * 100)}% of pixels at ${probeDensity}× probe density`,
 		);
 
 		const cfg = buildSamplerTileConfig();
@@ -325,6 +336,7 @@ export function blueLineSource(
 			plan: ReturnType<typeof calculateZoom>,
 			globalKeep: number,
 			deliver: (points: LatLng[], scanned: { tx: number; ty: number }[]) => void,
+			density = 1,
 		) => {
 			const tileJobs: { tx: number; ty: number }[] = [];
 			const perAxis = 2 ** plan.zoom;
@@ -352,7 +364,7 @@ export function blueLineSource(
 					scanned.push(batch[b]);
 					const start = pixelXs.length;
 					scanTile(bmp, batch[b].tx, batch[b].ty, ctx, pixelXs, pixelYs);
-					thinCells(pixelXs, pixelYs, start, globalKeep, evenness);
+					thinCells(pixelXs, pixelYs, start, globalKeep, evenness, density);
 					if (b % SCAN_YIELD_EVERY === SCAN_YIELD_EVERY - 1) {
 						await new Promise((resolve) => setTimeout(resolve));
 					}
@@ -387,12 +399,17 @@ export function blueLineSource(
 			});
 		}
 		// A fine tile that failed to fetch is not scanned, so its coarse points stay.
-		await pass(fine, keep, (points, scanned) => {
-			if (fine.zoom > coarse.zoom) {
-				for (const t of scanned) retire(t.ty * finePerAxis + t.tx);
-			}
-			if (points.length > 0) emit(points);
-		});
+		await pass(
+			fine,
+			keep,
+			(points, scanned) => {
+				if (fine.zoom > coarse.zoom) {
+					for (const t of scanned) retire(t.ty * finePerAxis + t.tx);
+				}
+				if (points.length > 0) emit(points);
+			},
+			probeDensity,
+		);
 
 		log.info(`[generator] Blue line: ${total} sample points after polygon clip`);
 	});

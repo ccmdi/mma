@@ -206,6 +206,9 @@ function summarizeSettings(s: GeneratorSettings): string {
 		parts.push(t("{distance} spacing", { distance: formatDistance(s.spacing) }));
 	} else if (s.samplingMode !== "random") {
 		parts.push(t("{mode} sampling", { mode: s.samplingMode }));
+		if (s.samplingMode === "blueline" && s.probeDensity !== 1) {
+			parts.push(t("{density}× probe density", { density: s.probeDensity }));
+		}
 	}
 
 	// Date behavior

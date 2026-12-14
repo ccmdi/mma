@@ -11,11 +11,16 @@ import { DEFAULT_SETTINGS, type GeneratorSettings } from "@/plugins/generator/en
 import { SettingsPanel } from "@/plugins/generator/ui/SettingsPanel";
 import { mount, typeInto } from "./fixtures/harness";
 
-function render(objective: "count" | "spacing", running = false) {
+function render(
+	objective: "count" | "spacing",
+	running = false,
+	patch: Partial<GeneratorSettings> = {},
+	onChange?: (next: Partial<GeneratorSettings>) => void,
+) {
 	return mount(
 		<SettingsPanel
-			settings={{ ...DEFAULT_SETTINGS, objective }}
-			onChange={() => {}}
+			settings={{ ...DEFAULT_SETTINGS, objective, ...patch }}
+			onChange={onChange ?? (() => {})}
 			running={running}
 		/>,
 	);
@@ -45,6 +50,36 @@ describe("generator objective settings", () => {
 
 		expect(count?.disabled).toBe(true);
 		expect(spacing?.disabled).toBe(true);
+	});
+
+	it("shows Probe density only for Count with Coverage sampling and freezes it while running", () => {
+		const random = render("count", false, { samplingMode: "random" });
+		expect(random.container.textContent).not.toContain("Probe density");
+
+		const changes: Partial<GeneratorSettings>[] = [];
+		const coverage = render("count", false, { samplingMode: "blueline", probeDensity: 1 }, (next) =>
+			changes.push(next),
+		);
+		const input = [...coverage.container.querySelectorAll("input")].find((el) =>
+			el.closest("label")?.textContent?.startsWith("Probe density"),
+		)!;
+		expect(input.value).toBe("1");
+		expect(input.min).toBe("0.25");
+		expect(input.max).toBe("8");
+		act(() => {
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "2");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(changes.at(-1)).toEqual({ probeDensity: 2 });
+
+		const running = render("count", true, { samplingMode: "blueline" });
+		const frozen = [...running.container.querySelectorAll("input")].find((el) =>
+			el.closest("label")?.textContent?.startsWith("Probe density"),
+		)!;
+		expect(frozen.disabled).toBe(true);
+
+		const spacing = render("spacing", false, { samplingMode: "blueline" });
+		expect(spacing.container.textContent).not.toContain("Probe density");
 	});
 });
 
