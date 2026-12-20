@@ -1,7 +1,7 @@
 use super::*;
 use crate::collab::support::nested_null;
 use crate::selections::{Selection, Selector};
-use crate::store::engine::{ListedSelection, Listing, LocationOp, Work};
+use crate::store::engine::{ListedSelection, Listing, LocationOp, Members, Work};
 use crate::store::maps::{
     Alias, ComparisonType, FieldChoice, FieldType, MapKeyAction, MapKeyBinding, MapSettings,
     ScoreBounds,
@@ -63,8 +63,8 @@ fn ups() -> Vec<Up> {
                 },
                 work: Work::Locations(LocationOp::ListSet {
                     key: "tags".into(),
-                    add: vec![json!(3)],
-                    remove: vec![nested_null()],
+                    add: Members::Fixed(vec![json!(3)]),
+                    remove: Members::Fixed(vec![nested_null()]),
                 }),
             }),
         },

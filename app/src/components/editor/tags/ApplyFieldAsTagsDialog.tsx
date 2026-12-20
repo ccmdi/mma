@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo, type ReactNode } from "react";
 import clsx from "clsx";
 import { Query } from "@/store/query";
 import { Tag } from "@/store/tag";
+import { Edit } from "@/store/edit";
 import { NSelect } from "@/components/primitives/NSelect";
 import type { CountBy, KeySpec } from "@/bindings.gen";
 import type { DatePart, FieldType } from "@/bindings.consts";
 import { Provider } from "@/lib/data/provider";
 import { projectionsForType, partitionKeyOptions, RANGE_ID } from "@/lib/data/fieldDefRegistry";
 import { usePickableFields } from "@/components/editor/map/FilterBuilder";
-import { all, has, not } from "@/store/selections";
+import { all, has } from "@/store/selections";
 import {
 	SubjectPicker,
 	subjectExpr,
@@ -159,27 +160,31 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 
 	const handleApply = async () => {
 		if (!key) return;
+		const selector = picker.selector;
+		const [total, [grouped]] = await Promise.all([
+			Query.read(selector, { kind: "count" }),
+			Query.read(selector, { kind: "countBy", by: [by], key }),
+		]);
+		const keys = grouped.counts.map(([group]) => group);
+		if (key.kind !== "numericBin") keys.sort(compareNatural);
+		const missing = tagMissing && total > grouped.covered;
+		if (keys.length === 0 && !missing) return;
 
-		const groups = await Query.read(picker.selector, { kind: "groupBy", by, key });
-		if (key.kind !== "numericBin") groups.sort((a, b) => compareNatural(a.key, b.key));
-
-		// Rust drops rows whose key does not resolve, so whatever the groups miss is exactly
-		// the set with no value for this field.
-		const grouped = [...new Set(groups.flatMap((g) => g.ids))];
-		const missing = tagMissing
-			? all(picker.selector, not({ type: "Locations", locations: grouped, name: null }))
-			: null;
-		const missingCount = missing ? await Query.read(missing, { kind: "count" }) : 0;
-		if (groups.length === 0 && missingCount === 0) return;
-
-		const keys = groups.map((g) => g.key);
 		const labels = field && !counted ? await Provider.labels(field, keys, key) : keys;
-		// Groups with the same label reuse one tag.
-		for (const [i, g] of groups.entries())
-			await Tag.assign({ type: "Locations", locations: g.ids, name: null }, [
-				{ name: tagName(labels[i]) },
-			]);
-		if (missing && missingCount > 0) await Tag.assign(missing, [{ name: tagName(missingName) }]);
+		const names = labels.map(tagName);
+		if (missing) names.push(tagName(missingName));
+		const tags = await Tag.create(names.map((name) => ({ name })));
+		await Edit.work(selector, {
+			kind: "listSet",
+			key: "tags",
+			add: {
+				by,
+				key,
+				groups: Object.fromEntries(keys.map((group, i) => [group, [tags[i]]])),
+				rest: missing ? [tags[keys.length]] : [],
+			},
+			remove: [],
+		});
 		onOpenChange(false);
 	};
 
@@ -199,7 +204,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 			}}
 		>
 			<DialogContent title={t("Apply metadata as tags")}>
-				<DialogForm onSubmit={() => void handleApply()}>
+				<DialogForm onSubmit={handleApply}>
 					<SelectorPicker ctl={picker} />
 					<div style={{ display: "flex", gap: "0.5rem" }}>
 						<SubjectPicker

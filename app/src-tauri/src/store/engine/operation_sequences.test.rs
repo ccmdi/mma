@@ -168,16 +168,16 @@ fn seeded_public_operation_traces_match_rows_indexes_selections_and_saved_histor
                     let has_tag = model[&id].tags.contains(&Id::new(tag));
                     let op = Work::Locations(LocationOp::ListSet {
                         key: "tags".into(),
-                        add: if has_tag {
+                        add: Members::Fixed(if has_tag {
                             vec![]
                         } else {
                             vec![serde_json::json!(tag)]
-                        },
-                        remove: if has_tag {
+                        }),
+                        remove: Members::Fixed(if has_tag {
                             vec![serde_json::json!(tag)]
                         } else {
                             vec![]
-                        },
+                        }),
                     });
                     let before = (model.clone(), selection_active);
                     store

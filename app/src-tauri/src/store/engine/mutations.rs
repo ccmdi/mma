@@ -11,8 +11,9 @@ use crate::util;
 use mma_algebra::{
     same_field_value, Change, Counts, Delta, Edit, Id, Keys, Layer, Op, Patch, PatchOp, Patchable,
 };
+use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map, HashMap, HashSet};
 use std::slice;
 
 /// The derived state a window holds: everything about the open map besides its rows. Opening a
@@ -448,11 +449,77 @@ pub enum LocationOp {
     /// Locations already in the requested state keep their member order.
     ListSet {
         key: String,
-        #[specta(type = Vec<specta_typescript::Unknown>)]
-        add: Vec<serde_json::Value>,
-        #[specta(type = Vec<specta_typescript::Unknown>)]
-        remove: Vec<serde_json::Value>,
+        add: Members,
+        remove: Members,
     },
+}
+
+/// The list members an operation names for each location.
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(untagged)]
+pub enum Members {
+    /// The same members for every location.
+    Fixed(#[specta(type = Vec<specta_typescript::Unknown>)] Vec<serde_json::Value>),
+    /// The members of every group a location falls in when grouped by what `by` comes to,
+    /// and `rest` for a location in no group.
+    Grouped {
+        #[specta(type = String)]
+        by: Expr,
+        key: selections::KeySpec,
+        #[specta(type = HashMap<String, Vec<specta_typescript::Unknown>>)]
+        groups: HashMap<String, Vec<serde_json::Value>>,
+        #[specta(type = Vec<specta_typescript::Unknown>)]
+        rest: Vec<serde_json::Value>,
+    },
+}
+
+impl Members {
+    /// The members each location in `scope` is named.
+    fn over<'o>(&'o self, scope: &selections::Scope<'_, '_>) -> Named<'o> {
+        match self {
+            Self::Fixed(members) => Named::Fixed(members),
+            Self::Grouped {
+                by,
+                key,
+                groups,
+                rest,
+            } => {
+                let mut of: HashMap<Id<Location>, Cow<'o, [serde_json::Value]>> = HashMap::new();
+                for group in scope.partition(by, key) {
+                    let members = groups.get(&group.key).map_or(&[][..], Vec::as_slice);
+                    for id in group.ids {
+                        match of.entry(id) {
+                            hash_map::Entry::Vacant(first) => {
+                                first.insert(Cow::Borrowed(members));
+                            }
+                            hash_map::Entry::Occupied(mut held) => {
+                                held.get_mut().to_mut().extend_from_slice(members)
+                            }
+                        }
+                    }
+                }
+                Named::Grouped { of, rest }
+            }
+        }
+    }
+}
+
+/// [`Members`] settled over a scope.
+enum Named<'o> {
+    Fixed(&'o [serde_json::Value]),
+    Grouped {
+        of: HashMap<Id<Location>, Cow<'o, [serde_json::Value]>>,
+        rest: &'o [serde_json::Value],
+    },
+}
+
+impl Named<'_> {
+    fn of(&self, id: Id<Location>) -> &[serde_json::Value] {
+        match self {
+            Self::Fixed(members) => members,
+            Self::Grouped { of, rest } => of.get(&id).map_or(rest, |members| members),
+        }
+    }
 }
 
 impl LocationOp {
@@ -461,7 +528,7 @@ impl LocationOp {
     fn prepare<'o>(
         &'o self,
         fields: FieldRegistry<'_>,
-        names: &selections::Names,
+        scope: &selections::Scope<'_, '_>,
     ) -> AppResult<Prepared<'o>> {
         Ok(match self {
             Self::Set { key, value } => {
@@ -472,14 +539,14 @@ impl LocationOp {
                 Prepared::Set { to, value }
             }
             Self::Expr { key, expr } => Prepared::Expr {
-                expr: expr.parse::<Expr>()?.bind(names),
+                expr: expr.parse::<Expr>()?.bind(scope.names()),
                 to: fields.assign(key)?,
                 holds: fields.get(key).map(|def| def.field_type.clone()),
             },
             Self::ListSet { key, add, remove } => Prepared::ListSet {
                 to: fields.assign(key)?,
-                add,
-                remove,
+                add: add.over(scope),
+                remove: remove.over(scope),
             },
             Self::Delete { keys } => Prepared::Delete {
                 keys: keys
@@ -518,8 +585,8 @@ enum Prepared<'o> {
     },
     ListSet {
         to: FieldWriter<'o>,
-        add: &'o [serde_json::Value],
-        remove: &'o [serde_json::Value],
+        add: Named<'o>,
+        remove: Named<'o>,
     },
 }
 
@@ -725,7 +792,7 @@ impl LocationOp {
                     return Ok((Vec::new(), Vec::new()));
                 }
             }
-            let op = self.prepare(FieldRegistry::new(&fields), scope.names())?;
+            let op = self.prepare(FieldRegistry::new(&fields), &scope)?;
             let (mut edits, mut failed) = (Vec::new(), Vec::new());
             for row in scope.rows() {
                 let id = row.id();
@@ -771,6 +838,7 @@ impl LocationOp {
                         }
                     }
                     Prepared::ListSet { to, add, remove } => {
+                        let (add, remove) = (add.of(id), remove.of(id));
                         let current = match row.resolve_field(to.key()) {
                             Some(serde_json::Value::Array(a)) => a,
                             Some(v) => vec![v],
@@ -781,7 +849,7 @@ impl LocationOp {
                             .filter(|v| !contains_value(remove, v) || contains_value(add, v))
                             .cloned()
                             .collect();
-                        for v in *add {
+                        for v in add {
                             if !contains_value(&next, v) {
                                 next.push(v.clone());
                             }

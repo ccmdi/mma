@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// How a field value becomes a group key, for `storeGroupBy` and `storeCountBy`.
-#[derive(Clone, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum KeySpec {
     /// String value of the field (enum/string/month "YYYY-MM"/number).
@@ -27,7 +27,7 @@ pub enum KeySpec {
 }
 
 /// Equal-width bin sizing. `count` derives the width from the data range; `width` fixes it.
-#[derive(Clone, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "by", rename_all = "camelCase")]
 pub enum NumericBinning {
     Count { n: u32 },
@@ -36,7 +36,7 @@ pub enum NumericBinning {
 
 wire_str_enum! {
     /// A calendar component to group dates by.
-    derive(Clone, Copy, Deserialize, specta::Type)
+    derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type)
     pub enum DatePart {
         /// The calendar year.
         Year = "year",

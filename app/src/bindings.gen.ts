@@ -1136,7 +1136,7 @@ export type LocationOp =
  *  Add and remove list members. `add` wins if a value appears in both lists.
  *  Locations already in the requested state keep their member order.
  */
-{ kind: "listSet"; key: string; add: unknown[]; remove: unknown[] };
+{ kind: "listSet"; key: string; add: Members; remove: Members };
 
 /**  A map was deleted, so anything holding it open lets it go. */
 export type MapDeleted = string;
@@ -1252,6 +1252,16 @@ export type Member = {
 	/**  Whether they joined with an invite code. */
 	guest: boolean,
 };
+
+/**  The list members an operation names for each location. */
+export type Members = 
+/**  The same members for every location. */
+unknown[] | 
+/**
+ *  The members of every group a location falls in when grouped by what `by` comes to,
+ *  and `rest` for a location in no group.
+ */
+{ by: string; key: KeySpec; groups: { [key in string]: unknown[] }; rest: unknown[] };
 
 
 /**  A map the key holder can link to. */

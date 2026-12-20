@@ -4160,8 +4160,8 @@ fn set_tags(store: &mut Store, add: &[u32], remove: &[u32], ids: &[u32]) -> Muta
 fn work_tags(store: &mut Store, add: &[u32], remove: &[u32], ids: &[u32]) -> Mutation {
     let op = Work::Locations(LocationOp::ListSet {
         key: "tags".into(),
-        add: add.iter().map(|&i| serde_json::json!(i)).collect(),
-        remove: remove.iter().map(|&i| serde_json::json!(i)).collect(),
+        add: Members::Fixed(add.iter().map(|&i| serde_json::json!(i)).collect()),
+        remove: Members::Fixed(remove.iter().map(|&i| serde_json::json!(i)).collect()),
     });
     let selector = Selector::Locations {
         locations: loc_ids(ids.to_vec()),
@@ -9652,8 +9652,8 @@ fn redo_reapplies_a_bulk_tag_removal() {
         })
         .write(Work::Locations(LocationOp::ListSet {
             key: "tags".into(),
-            add: vec![],
-            remove: vec![serde_json::json!(10)],
+            add: Members::Fixed(vec![]),
+            remove: Members::Fixed(vec![serde_json::json!(10)]),
         }))
         .now();
     assert_eq!(tag_count(&mut store, 10), 6);
@@ -9666,6 +9666,125 @@ fn redo_reapplies_a_bulk_tag_removal() {
         .now()
         .unwrap();
     assert_eq!(tag_count(&mut store, 10), 6, "redo re-applies the removal");
+}
+
+#[test]
+fn one_values_edit_naming_a_value_twice_creates_it_once() {
+    let mut store = setup_store_with(&[loc(1, 10.0, 20.0)]);
+
+    let keys = store
+        .at(&MAP)
+        .field("tags")
+        .unwrap()
+        .write(adds(&["Urban", "urban"]))
+        .now()
+        .keys;
+
+    assert_eq!(keys[0], keys[1]);
+}
+
+fn tag_by_group(store: &mut Store, groups: &[(&str, u32)], rest: &[u32], ids: &[u32]) {
+    store
+        .at(&MAP)
+        .scope(&Selector::Locations {
+            locations: loc_ids(ids.to_vec()),
+            name: None,
+        })
+        .write(Work::Locations(LocationOp::ListSet {
+            key: "tags".into(),
+            add: Members::Grouped {
+                by: "c".parse().unwrap(),
+                key: selections::KeySpec::Value,
+                groups: groups
+                    .iter()
+                    .map(|&(group, tag)| (group.to_string(), vec![serde_json::json!(tag)]))
+                    .collect(),
+                rest: rest.iter().map(|&tag| serde_json::json!(tag)).collect(),
+            },
+            remove: Members::Fixed(vec![]),
+        }))
+        .now();
+}
+
+#[test]
+fn a_grouped_list_set_tags_each_location_by_its_group_in_one_undo_step() {
+    let mut store = setup_store_with(&[
+        loc_with_extra(1, r#"{"c":"FR"}"#),
+        loc_with_extra(2, r#"{"c":"DE"}"#),
+        loc_with_extra(3, r#"{"c":"FR"}"#),
+        loc_with_extra(4, r#"{"c":"IT"}"#),
+        loc(5, 1.0, 1.0),
+    ]);
+    seed_tag_records(&mut store, [1, 2, 9]);
+
+    tag_by_group(&mut store, &[("FR", 1), ("DE", 2)], &[9], &[1, 2, 3, 4, 5]);
+
+    let tags = |store: &Store, id| store.get_loc_by_id(Id::new(id)).unwrap().tags;
+    assert_eq!(tags(&store, 1), tag_ids([1]));
+    assert_eq!(tags(&store, 2), tag_ids([2]));
+    assert_eq!(tags(&store, 3), tag_ids([1]));
+    assert!(
+        tags(&store, 4).is_empty(),
+        "a group the op names no members for is left alone"
+    );
+    assert_eq!(tags(&store, 5), tag_ids([9]), "no group takes the rest");
+    assert_eq!(tag_count(&mut store, 1), 2);
+
+    press_undo(&mut store);
+    assert!(
+        (1..=5).all(|id| tags(&store, id).is_empty()),
+        "every group lands in the one step"
+    );
+}
+
+#[test]
+fn a_grouped_list_set_gives_a_location_in_several_groups_each_groups_members() {
+    let mut store = setup_store_with(&[
+        loc_with_extra(1, r#"{"c":["FR","DE"]}"#),
+        loc_with_extra(2, r#"{"c":["DE"]}"#),
+    ]);
+    seed_tag_records(&mut store, [1, 2]);
+
+    tag_by_group(&mut store, &[("FR", 1), ("DE", 2)], &[], &[1, 2]);
+
+    assert_eq!(
+        store.get_loc_by_id(Id::new(1)).unwrap().tags,
+        tag_ids([1, 2])
+    );
+    assert_eq!(store.get_loc_by_id(Id::new(2)).unwrap().tags, tag_ids([2]));
+}
+
+#[test]
+fn list_set_members_read_as_a_plain_list_or_as_groups() {
+    let op: LocationOp = serde_json::from_value(serde_json::json!({
+        "kind": "listSet",
+        "key": "tags",
+        "add": {
+            "by": "c",
+            "key": { "kind": "datePart", "part": "day", "tzLocal": true },
+            "groups": { "2025-06-19": [4] },
+            "rest": [],
+        },
+        "remove": [7],
+    }))
+    .unwrap();
+
+    assert_eq!(
+        op,
+        LocationOp::ListSet {
+            key: "tags".into(),
+            add: Members::Grouped {
+                by: "c".parse().unwrap(),
+                key: selections::KeySpec::DatePart {
+                    part: selections::DatePart::Day,
+                    tz_local: true,
+                },
+                groups: [("2025-06-19".to_string(), vec![serde_json::json!(4)])].into(),
+                rest: vec![],
+            },
+            remove: Members::Fixed(vec![serde_json::json!(7)]),
+        }
+    );
 }
 
 #[test]
