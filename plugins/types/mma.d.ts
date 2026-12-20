@@ -4675,6 +4675,14 @@ declare const COMMANDS: {
         execute: () => void;
         enabled: typeof requiresMap;
     };
+    "cycle-marker-style": {
+        label: "Cycle marker style";
+        icon: string;
+        group: "Map";
+        aliases: string[];
+        execute: () => void;
+        enabled: typeof requiresMap;
+    };
     import: {
         label: "Import file";
         icon: string;

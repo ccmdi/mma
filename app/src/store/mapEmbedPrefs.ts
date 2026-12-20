@@ -13,6 +13,15 @@ export const MAP_TYPE_LABELS: Record<MapTypeKey, string> = {
 	vector: msg("Vector"),
 };
 
+/** Marker style order: also the order the cycle marker style command steps through. */
+export const MARKER_STYLES: readonly MarkerStyle[] = ["pin", "circle", "arrow"];
+
+export const MARKER_STYLE_LABELS: Record<MarkerStyle, string> = {
+	pin: msg("Pin"),
+	circle: msg("Circle"),
+	arrow: msg("Camera direction arrow"),
+};
+
 export interface MapEmbedPrefs {
 	svOpacity: number;
 	svVisible: boolean;

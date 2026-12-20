@@ -13,6 +13,8 @@ import {
 	MAP_EMBED_PREFS,
 	MAP_TYPES,
 	MAP_TYPE_LABELS,
+	MARKER_STYLES,
+	MARKER_STYLE_LABELS,
 	type ClickMode,
 	type MapEmbedPrefs,
 } from "@/store/mapEmbedPrefs";
@@ -493,9 +495,11 @@ export function MapSettingsDropdown({
 								value={p.markerStyle}
 								onChange={(e) => setPref("markerStyle")(e.target.value as MarkerStyle)}
 							>
-								<option value="pin">{t("Pin")}</option>
-								<option value="circle">{t("Circle")}</option>
-								<option value="arrow">{t("Camera direction arrow")}</option>
+								{MARKER_STYLES.map((style) => (
+									<option key={style} value={style}>
+										{t(MARKER_STYLE_LABELS[style])}
+									</option>
+								))}
 							</NSelect>
 						</label>
 						<label className="settings-popup__item">

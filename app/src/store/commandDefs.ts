@@ -43,6 +43,7 @@ import {
 	mdiTagOffOutline,
 	mdiLayersOutline,
 	mdiLayersTripleOutline,
+	mdiMapMarkerMultipleOutline,
 	mdiCompassOffOutline,
 	mdiImageOutline,
 	mdiImageOffOutline,
@@ -56,7 +57,7 @@ import {
 import { registerCommand, type CommandDef } from "./commands";
 import { addSelection } from "./selections";
 import { CommitDiff } from "./commitDiff";
-import { MAP_EMBED_PREFS, MAP_TYPES } from "./mapEmbedPrefs";
+import { MAP_EMBED_PREFS, MAP_TYPES, MARKER_STYLES, type MapEmbedPrefs } from "./mapEmbedPrefs";
 import { Maps } from "./maps";
 import { Store } from "@/store/store";
 import { Scene } from "@/lib/render/scene";
@@ -72,6 +73,7 @@ import { Review } from "@/lib/review/review";
 import { openDialog } from "./dialogBus";
 import { panoIdSelector, unpannedSelector, untaggedSelector } from "@/store/selections";
 import { msg } from "@/lib/i18n";
+import { cycle } from "@/types/util";
 import { Editor } from "@/store/editor";
 import { Edit } from "@/store/edit";
 
@@ -86,13 +88,13 @@ const hasAnySelections = () => SelectionList.listed().length > 0;
 const openBulkOp = (op: string) => () => openDialog("bulk-op", op);
 const openInlinePanel = (id: string) => () => openDialog("inline-panel", id);
 
-/** Step `n` places through the basemap order, wrapping at both ends. */
-const stepBasemap = (n: number) => () => {
-	const prefs = getLocal(MAP_EMBED_PREFS);
-	const i = MAP_TYPES.indexOf(prefs.mapType);
-	const len = MAP_TYPES.length;
-	setLocal(MAP_EMBED_PREFS, { ...prefs, mapType: MAP_TYPES[(i + n + len) % len] });
-};
+/** Step the map display pref `key` `n` places through `options`, wrapping at both ends. */
+const stepPref =
+	<K extends keyof MapEmbedPrefs>(key: K, options: readonly MapEmbedPrefs[K][], n: number) =>
+	() => {
+		const prefs = getLocal(MAP_EMBED_PREFS);
+		setLocal(MAP_EMBED_PREFS, { ...prefs, [key]: cycle(options, prefs[key], n) });
+	};
 
 /** Every editor command (palette entries; all are hotkey-bindable in Settings). */
 const COMMANDS = {
@@ -118,7 +120,7 @@ const COMMANDS = {
 		icon: mdiLayersTripleOutline,
 		group: msg("Map"),
 		defaultBinding: "j",
-		execute: stepBasemap(-1),
+		execute: stepPref("mapType", MAP_TYPES, -1),
 		enabled: requiresMap,
 	},
 	basemapNext: {
@@ -126,7 +128,15 @@ const COMMANDS = {
 		icon: mdiLayersOutline,
 		group: msg("Map"),
 		defaultBinding: "k",
-		execute: stepBasemap(1),
+		execute: stepPref("mapType", MAP_TYPES, 1),
+		enabled: requiresMap,
+	},
+	"cycle-marker-style": {
+		label: msg("Cycle marker style"),
+		icon: mdiMapMarkerMultipleOutline,
+		group: msg("Map"),
+		aliases: ["pin", "circle", "arrow"],
+		execute: stepPref("markerStyle", MARKER_STYLES, 1),
 		enabled: requiresMap,
 	},
 	import: {
