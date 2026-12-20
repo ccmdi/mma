@@ -67,6 +67,7 @@ vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock
 import { Review } from "@/lib/review/review";
 import { cmd } from "@/lib/commands";
 import { Edit } from "@/store/edit";
+import { Editor } from "@/store/editor";
 import type { ReviewSession } from "@/bindings.gen";
 
 function mk(order: number[], cursorId: number, reviewed: number[] = []): ReviewSession {
@@ -349,6 +350,24 @@ describe("session persistence", () => {
 		expect(saved()).toEqual([2]);
 		await vi.advanceTimersByTimeAsync(400);
 		expect(saved()).toEqual([2]);
+	});
+
+	it("jumping moves the cursor to a position in the review order, clamped to it", async () => {
+		store.liveIds = [1, 2, 3, 4, 5];
+		await Review.resume(mk([1, 2, 3, 4, 5], 1));
+		vi.useFakeTimers();
+		vi.mocked(cmd.storeReviewEdit).mockClear();
+		vi.mocked(Editor.open).mockClear();
+		await Review.jump(3);
+		expect(Review.session()?.cursorId).toBe(4);
+		expect(Review.session()?.reviewed).toEqual([]);
+		expect(Editor.open).toHaveBeenLastCalledWith(4, false);
+		await Review.jump(99);
+		expect(Review.session()?.cursorId).toBe(5);
+		await Review.jump(-2);
+		expect(Review.session()?.cursorId).toBe(1);
+		await vi.advanceTimersByTimeAsync(400);
+		expect(saved()).toEqual([1]);
 	});
 
 	it("a deleted session's pending save is dropped", async () => {

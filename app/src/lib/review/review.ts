@@ -15,6 +15,7 @@ import type { ReviewSession, Selection } from "@/bindings.gen";
 import { ReviewMode } from "@/bindings.consts";
 import { t } from "@/lib/i18n";
 import { Edit } from "@/store/edit";
+import { clamp } from "@/types/util";
 
 export interface PruneResult {
 	session: ReviewSession | null;
@@ -337,6 +338,16 @@ export const Review = {
 		if (!prev) return;
 		setSession(prev);
 		await gotoCursor(prev);
+	},
+	/** Move to the location at `index` in the session's review order, clamped to it, without
+	 *  marking anything reviewed. */
+	jump: async (index: number): Promise<void> => {
+		if (!session) return;
+		const cursorId = session.order[clamp(Math.trunc(index), 0, session.order.length - 1)];
+		if (cursorId === session.cursorId) return;
+		const next = { ...session, cursorId };
+		setSession(next);
+		await gotoCursor(next);
 	},
 	/** Delete the current location and advance to the next one. Exits the pass if it
 	 *  was the last item. */

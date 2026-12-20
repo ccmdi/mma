@@ -6439,6 +6439,9 @@ declare const Review: {
     next: () => Promise<void>;
     /** Step back to the previous location in the session. @unstable */
     prev: () => Promise<void>;
+    /** Move to the location at `index` in the session's review order, clamped to it, without
+     *  marking anything reviewed. @unstable */
+    jump: (index: number) => Promise<void>;
     /** Delete the current location and advance to the next one. Exits the pass if it
      *  was the last item. @unstable */
     deleteCurrent: () => Promise<void>;

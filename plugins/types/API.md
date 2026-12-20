@@ -7673,6 +7673,17 @@ Review.isCurrentReviewed(s: ReviewSession): boolean
 
 Current cursor location is in the reviewed set.
 
+#### Review.jump
+
+`unstable` · unreleased
+
+```ts
+Review.jump(index: number): Promise<void>
+```
+
+Move to the location at `index` in the session's review order, clamped to it, without
+marking anything reviewed.
+
 #### Review.next
 
 `unstable` · since v0.12.0

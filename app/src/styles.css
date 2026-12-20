@@ -4284,6 +4284,14 @@ input[type="range"].slider.sv-opacity-control__slider::-webkit-slider-runnable-t
 	padding-inline: 1rem;
 	display: flex;
 }
+.review-header__jump {
+	height: 1.5rem;
+	line-height: 1.5rem;
+	padding: 0 0.25rem;
+	text-align: center;
+	font-weight: inherit;
+	color: inherit;
+}
 .command-palette[open],
 .command-palette[data-open] {
 	color: var(--text-1);
