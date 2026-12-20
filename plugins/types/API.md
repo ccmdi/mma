@@ -45,6 +45,8 @@ Every member of the global `MMA` object (also `window.MMA`), grouped by the file
 - [Commit diff](#commit-diff)
 - [Download](#download)
 - [Expr](#expr)
+- [Gradient](#gradient)
+- [Gradients](#gradients)
 - [Import](#import)
 - [Jobs](#jobs)
 - [Layer](#layer)
@@ -4568,6 +4570,25 @@ ui.Flag(props: {
 
 Country flag from the bundled SVG set. Renders nothing for a missing or malformed code.
 
+#### ui.GradientPicker
+
+`stable` · unreleased
+
+```ts
+ui.GradientPicker(props: {
+  /** The picked gradient's id. */
+  value: string;
+  onChange: (id: string) => void;
+  /** Gradients listed that cannot be edited here, such as ones a map carries. */
+  extra?: readonly Gradient[];
+  /** Show every gradient run the other way. */
+  reversed?: boolean;
+}): react.JSX.Element
+```
+
+Pick a gradient: the built-in ones, the ones made on this device, and any `extra` ones a
+caller brings. A gradient made here can be edited and deleted; the rest are copied first.
+
 #### ui.Hint
 
 `stable` · since v0.11.1
@@ -5202,6 +5223,129 @@ fieldExpr(key: string): string
 ```
 
 An expression reading the field `key`, whatever characters it holds.
+
+## Gradient
+
+### colorAt
+
+`unstable` · unreleased
+
+```ts
+colorAt(stops: GradientStop[], t: number): RGB
+```
+
+The color `stops` give at `t`, from 0 at the start to 1 at the end.
+
+### evenStops
+
+`unstable` · unreleased
+
+```ts
+evenStops(colors: RGB[]): GradientStop[]
+```
+
+Stops for `colors` spaced evenly from start to end.
+
+### GRADIENTS
+
+`unstable` · unreleased
+
+```ts
+GRADIENTS: Gradient[]
+```
+
+The built-in gradients.
+
+### gradientSpread
+
+`unstable` · unreleased
+
+```ts
+gradientSpread(stops: GradientStop[], n: number): RGB[]
+```
+
+`n` colors evenly spaced along `stops`, from start to end.
+
+### reverseStops
+
+`unstable` · unreleased
+
+```ts
+reverseStops(stops: GradientStop[]): GradientStop[]
+```
+
+`stops` run the other way.
+
+## Gradients
+
+### Gradients
+
+`unstable` · unreleased
+
+Color gradients: the built-in ones, and the ones made on this device.
+
+#### Gradients.add
+
+`unstable` · unreleased
+
+```ts
+Gradients.add(from: Gradient): Gradient
+```
+
+Add an editable copy of `from` and return it.
+
+#### Gradients.custom
+
+`unstable` · unreleased
+
+```ts
+Gradients.custom(): Gradient[]
+```
+
+The gradients made on this device.
+
+#### Gradients.find
+
+`unstable` · unreleased
+
+```ts
+Gradients.find(
+  id: string,
+  others?: readonly Gradient[],
+): Gradient | undefined
+```
+
+The gradient `id` names: a built-in one, one made on this device, or one of `others`.
+
+#### Gradients.remove
+
+`unstable` · unreleased
+
+```ts
+Gradients.remove(id: string): void
+```
+
+Delete a gradient made on this device.
+
+#### Gradients.update
+
+`unstable` · unreleased
+
+```ts
+Gradients.update(id: string, patch: Partial<Omit<Gradient, "id">>): void
+```
+
+Change a gradient made on this device.
+
+#### Gradients.useCustom
+
+`unstable` · unreleased
+
+```ts
+Gradients.useCustom(): Gradient[]
+```
+
+The gradients made on this device, re-rendering when they change.
 
 ## Import
 

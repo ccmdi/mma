@@ -8,9 +8,11 @@ import { EmptyState } from "@/components/primitives/EmptyState";
 import { NSelect } from "@/components/primitives/NSelect";
 import { Checkbox } from "@/components/primitives/Checkbox";
 import { SelectorPicker } from "@/components/primitives/SelectorPicker";
-import type { KeySpec, RGB } from "@/bindings.gen";
+import type { KeySpec } from "@/bindings.gen";
 import type { FieldType, DatePart } from "@/bindings.consts";
-import { rgbCss } from "@/lib/util/color";
+import { GRADIENTS, reverseStops } from "@/lib/util/gradient";
+import { Gradients } from "@/store/gradients";
+import { GradientPicker } from "@/components/primitives/GradientPicker";
 import {
 	getFieldDef,
 	getKnownFieldKeys,
@@ -25,66 +27,13 @@ import { compareNatural } from "@/lib/util/util";
 import { pluginSetting } from "@/plugins/pluginStorage";
 import { useSetting } from "@/store/settings";
 import "./gradient.css";
-import { t, msg } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { Button } from "@/components/primitives/Button";
-
-interface GradientPreset {
-	name: string;
-	stops: RGB[];
-}
-
-const PRESETS: GradientPreset[] = [
-	{
-		name: msg("Blue-Red"),
-		stops: [
-			[66, 133, 244],
-			[234, 67, 53],
-		],
-	},
-	{
-		name: msg("Green-Yellow-Red"),
-		stops: [
-			[52, 168, 83],
-			[251, 188, 4],
-			[234, 67, 53],
-		],
-	},
-	{
-		name: msg("Purple-Orange"),
-		stops: [
-			[136, 84, 208],
-			[255, 152, 0],
-		],
-	},
-	{
-		name: msg("Cool-Warm"),
-		stops: [
-			[33, 150, 243],
-			[200, 200, 200],
-			[244, 67, 54],
-		],
-	},
-	{
-		name: "Viridis",
-		stops: [
-			[68, 1, 84],
-			[59, 82, 139],
-			[33, 145, 140],
-			[94, 201, 98],
-			[253, 231, 37],
-		],
-	},
-];
 
 const BUCKET_COUNTS = [5, 10, 15, 20];
 
 // Refuse to color a partition into more groups than a human can distinguish.
 const MAX_GROUPS = 100;
-
-const gradientCss = (stops: RGB[]) =>
-	`linear-gradient(to right, ${stops
-		.map((s, i) => `${rgbCss(s)} ${(i / (stops.length - 1)) * 100}%`)
-		.join(", ")})`;
 
 // Gradient offers Range for numbers and dates (count bins); numeric defaults to Range.
 const gradientOptions = (type: FieldType) => partitionKeyOptions(type, true);
@@ -113,7 +62,7 @@ function defaultGradientField(fields: FieldEntry[]): string {
 const settings = {
 	fieldKey: pluginSetting("gradient", "fieldKey", ""),
 	projectionId: pluginSetting("gradient", "projectionId", RANGE_ID),
-	presetIdx: pluginSetting("gradient", "presetIdx", 0),
+	gradientId: pluginSetting("gradient", "gradientId", GRADIENTS[0].id),
 	bucketCount: pluginSetting("gradient", "bucketCount", 10),
 	reversed: pluginSetting("gradient", "reversed", false),
 };
@@ -122,7 +71,7 @@ export function GradientSidebar({ onClose }: { onClose: () => void }) {
 	// Empty resolves to nothing, so the effective field falls back to the default below.
 	const [fieldKeyRaw, setFieldKey] = settings.fieldKey.use();
 	const [projectionIdRaw, setProjectionId] = settings.projectionId.use();
-	const [presetIdxRaw, setPresetIdx] = settings.presetIdx.use();
+	const [gradientId, setGradientId] = settings.gradientId.use();
 	const [bucketCount, setBucketCount] = settings.bucketCount.use();
 	const [reversed, setReversed] = settings.reversed.use();
 	const [applying, setApplying] = useState(false);
@@ -144,9 +93,8 @@ export function GradientSidebar({ onClose }: { onClose: () => void }) {
 	const fieldKey = fields.some((f) => f.key === fieldKeyRaw)
 		? fieldKeyRaw
 		: defaultGradientField(fields);
-	const presetIdx = presetIdxRaw < PRESETS.length ? presetIdxRaw : 0;
-	const preset = PRESETS[presetIdx];
-	const stops = reversed ? [...preset.stops].reverse() : preset.stops;
+	const gradient = Gradients.find(gradientId) ?? GRADIENTS[0];
+	const stops = reversed ? reverseStops(gradient.stops) : gradient.stops;
 	const fieldOpt = fields.find((f) => f.key === fieldKey);
 	const fieldType = (fieldOpt?.def?.type ?? "string") as FieldType;
 	const projOptions = useMemo(() => gradientOptions(fieldType), [fieldType]);
@@ -219,7 +167,7 @@ export function GradientSidebar({ onClose }: { onClose: () => void }) {
 	// The result line describes the last apply; stale once any input changes.
 	useEffect(() => {
 		setLastResult(null);
-	}, [fieldKey, projectionId, presetIdx, bucketCount, reversed, picker.selector]);
+	}, [fieldKey, projectionId, gradient, bucketCount, reversed, picker.selector]);
 
 	return (
 		<Sidebar title={t("Gradient")} onBack={onClose} className="gradient-sidebar">
@@ -282,25 +230,7 @@ export function GradientSidebar({ onClose }: { onClose: () => void }) {
 					</Field>
 
 					<Field label={t("Gradient")}>
-						<div className="gradient-sidebar__presets">
-							{PRESETS.map((p, i) => (
-								<button
-									key={p.name}
-									className={`gradient-sidebar__preset ${i === presetIdx ? "gradient-sidebar__preset--active" : ""}`}
-									onClick={() => {
-										setPresetIdx(i);
-									}}
-									title={t(p.name)}
-								>
-									<div
-										className="gradient-sidebar__preset-bar"
-										style={{
-											background: gradientCss(reversed ? [...p.stops].reverse() : p.stops),
-										}}
-									/>
-								</button>
-							))}
-						</div>
+						<GradientPicker value={gradient.id} onChange={setGradientId} reversed={reversed} />
 						<div className="gradient-sidebar__preview-labels">
 							<span>{t("Low")}</span>
 							<span>{t("High")}</span>

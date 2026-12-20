@@ -3346,6 +3346,28 @@ export type __TAURI_VARIANT<V> = {
 /** The member of `R` answering the variant `V` was sent as. @unstable */
 type ReplyTo<R, V> = Extract<R, Record<__TAURI_VARIANT<V>, unknown>>[__TAURI_VARIANT<V> & keyof Extract<R, Record<__TAURI_VARIANT<V>, unknown>>];
 
+/** A color pinned to a point on a gradient: 0 is its start and 1 its end. @api @unstable */
+interface GradientStop {
+    color: RGB;
+    pos: number;
+}
+/** A named color gradient, its stops in order of position. @api @unstable */
+interface Gradient {
+    id: string;
+    name: string;
+    stops: GradientStop[];
+}
+/** Stops for `colors` spaced evenly from start to end. @api @unstable */
+declare function evenStops(colors: RGB[]): GradientStop[];
+/** The built-in gradients. @api @unstable */
+declare const GRADIENTS: Gradient[];
+/** The color `stops` give at `t`, from 0 at the start to 1 at the end. @api @unstable */
+declare function colorAt(stops: GradientStop[], t: number): RGB;
+/** `n` colors evenly spaced along `stops`, from start to end. @api @unstable */
+declare function gradientSpread(stops: GradientStop[], n: number): RGB[];
+/** `stops` run the other way. @api @unstable */
+declare function reverseStops(stops: GradientStop[]): GradientStop[];
+
 export interface PluginStorage {
     get<T = unknown>(key: string, fallback?: T): T;
     set(key: string, value: unknown): void;
@@ -4084,6 +4106,22 @@ declare function enabledEnrichKeys(enrichFields?: string[] | null): string[];
 /** True when enrichment fetches `key` for the given enrichment set. @api @unstable */
 declare function isFieldEnabled(enrichFields: string[] | null, key: string): boolean;
 
+/** Color gradients: the built-in ones, and the ones made on this device. @api @unstable */
+declare const Gradients: {
+    /** The gradients made on this device. @unstable */
+    custom: () => Gradient[];
+    /** The gradients made on this device, re-rendering when they change. @unstable */
+    useCustom: () => Gradient[];
+    /** The gradient `id` names: a built-in one, one made on this device, or one of `others`. @unstable */
+    find: (id: string, others?: readonly Gradient[]) => Gradient | undefined;
+    /** Add an editable copy of `from` and return it. @unstable */
+    add: (from: Gradient) => Gradient;
+    /** Change a gradient made on this device. @unstable */
+    update: (id: string, patch: Partial<Omit<Gradient, "id">>) => void;
+    /** Delete a gradient made on this device. @unstable */
+    remove: (id: string) => void;
+};
+
 /** The full local mirror of the store's derived state, as of the map version it reflects. */
 export type EngineState = Omit<Derived, "map"> & {
     version: number;
@@ -4413,6 +4451,8 @@ declare const EVENT_DEFS: {
     "map-badges:changed": void;
     /** @unstable */
     "hotkeys:changed": void;
+    /** @unstable */
+    "gradients:changed": void;
     /** @unstable */
     "toasts:changed": void;
     /** @unstable */
@@ -6972,6 +7012,18 @@ export interface DatePickerProps {
 /** @unstable */
 declare function DatePicker({ mode, value, onChange, anyYear, onAnyYearToggle, showAnyYear, showTime, anyTime, onAnyTimeToggle, showAnyTime, tzLocal, onTzLocalToggle, showTzLocal, onYearSelect, wallClock, }: DatePickerProps): react.JSX.Element;
 
+/** Pick a gradient: the built-in ones, the ones made on this device, and any `extra` ones a
+ *  caller brings. A gradient made here can be edited and deleted; the rest are copied first. */
+declare function GradientPicker({ value, onChange, extra, reversed, }: {
+    /** The picked gradient's id. */
+    value: string;
+    onChange: (id: string) => void;
+    /** Gradients listed that cannot be edited here, such as ones a map carries. */
+    extra?: readonly Gradient[];
+    /** Show every gradient run the other way. */
+    reversed?: boolean;
+}): react.JSX.Element;
+
 /** Controlled open/close pair every dialog component takes. @unstable */
 export interface DialogProps {
     open: boolean;
@@ -7334,6 +7386,7 @@ declare const ui: {
     CoverageBar: typeof CoverageBar;
     /** @unstable */
     DatePicker: typeof DatePicker;
+    GradientPicker: typeof GradientPicker;
     /** @unstable */
     ConfirmDialog: typeof ConfirmDialog;
     /** @unstable */
@@ -7631,6 +7684,22 @@ export type FieldDefsApi = {
     isFieldEnabled: typeof isFieldEnabled;
     /** Build field definitions for well-known keys (e.g. `"altitude"`, `"countryCode"`). */
     knownFieldDefs: typeof knownFieldDefs;
+};
+export type GradientApi = {
+    /** The built-in gradients. @unstable */
+    GRADIENTS: typeof GRADIENTS;
+    /** The color `stops` give at `t`, from 0 at the start to 1 at the end. @unstable */
+    colorAt: typeof colorAt;
+    /** Stops for `colors` spaced evenly from start to end. @unstable */
+    evenStops: typeof evenStops;
+    /** `n` colors evenly spaced along `stops`, from start to end. @unstable */
+    gradientSpread: typeof gradientSpread;
+    /** `stops` run the other way. @unstable */
+    reverseStops: typeof reverseStops;
+};
+export type GradientsApi = {
+    /** Color gradients: the built-in ones, and the ones made on this device. @unstable */
+    Gradients: typeof Gradients;
 };
 export type HistoryApi = {
     /** Navigate undo and redo history. */
@@ -8262,7 +8331,7 @@ export type ValidationCategoriesApi = {
     validationCategory: typeof validationCategory;
 };
 /** The global `MMA` object (also `window.MMA`). */
-interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, ExprApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, Lib_CommandsApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, Store_CommandsApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
+interface MMA extends AccountApi, AutosaveApi, BindingsConstsApi, ColorApi, CommitApi, CommitDiffApi, DownloadApi, EditApi, EditorApi, ExprApi, FieldApi, FieldDefRegistryApi, FieldDefsApi, GradientApi, GradientsApi, HistoryApi, ImportApi, JobsApi, LayerApi, LegacyApi, Lib_CommandsApi, LocationApi, MapHostApi, MapsApi, MovementApi, MutationApi, PanoApi, PluginStorageApi, ProcedureApi, ProviderApi, ProvidersApi, QueryApi, RegistryApi, ReviewApi, SavedSelectionApi, SceneApi, ScopeApi, SeenApi, SelectionListApi, SelectionsApi, SelectorPickApi, SettingsApi, SidecarApi, StoreApi, Store_CommandsApi, StreetViewApi, TagApi, TagsApi, TauriApi, TestApiApi, ToastApi, TypesApi, Types_UtilApi, UiApi, UseJobApi, Util_UtilApi, ValidationCategoriesApi {
 }
 
 declare global {
@@ -8273,4 +8342,4 @@ declare global {
 }
 
 export type { MMA, MMA as MMAApi, commands, events };
-export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, Checked, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapFootprint, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, Members, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };
+export type { Alias, Answer, AppReady, Ask, AttachmentRef, BatchMode, CameraFrame, Change, ChangeEvent, Checked, CollabCopy, CollabPresence, CollabSession, CollabSessions, CommitInfo, CommitResult, ComparisonType, Conflict, ConflictKind, CoordOpts, CopyToMapResult, CountBy, Counts, DataLocation, DbStats, Derived, DeviceCodeInfo, EditResult, Edited, EditorImportPreview, EditorImportResult, Edits, ExportFormat, ExportProgress, ExprError, FieldChoice, FieldCount, FieldDef, FileSource, FilterOp, GeoResult, GgUser, GhUser, Gradient, GradientStop, HeldValue, History as History, HoneycombRun, IdQuery, IdRange, ImageSize, ImportPreviewEntry, ImportProgress, ImportSource, ImportedMapInfo, IssueComment, IssueThread, JoinOutcome, JsonExport, KeySpec, Keys, ListedSelection, Location as Location, LocationList, LocationOp, MapDeleted, MapExtra, MapFootprint, MapKeyAction, MapKeyBinding, MapListChanged, MapMeta, MapPreferences, MapSettings, Member, Members, MmMapSummary, MmUser, Mutation as Mutation, NormalizedSyncLocation, NumericBinning, Op, Origin, Pano as Pano, PanoAnswer, PanoDate, PanoLink, PanoQuery, PanoTime, ParsedLocation, PartitionBucket, PatchOp, PluginBuild, PluginBuild_Deserialize, PluginManifest, PluginManifest_Deserialize, PluginSetting, PluginSidecar, PointSampling, Policy, PolygonGeometry, Pov, PresenceActivity, ProcedureActivity, ProcedureConfig, ProcedureDecl, ProcedureHost, ProcedureProgress, ProcedureRequest, ProcedureResponse, ProcedureResult, ProviderActivity, ProviderDecl, ProviderDef, QueryActivity, RGB, RateSpec, RenderRequest, ReplyTo, ReportRef, ResultEntry, RetrySpec, ReviewSession, Rows, RunItem, SavedSelection as SavedSelection, SavedSelectionInfo, ScoreBounds, Scored, SearchQuery, SeenEntry, SeenFilter, SeenMapInfo, SeenPage, SeenWriteEntry, Selection, SelectionEdit, SelectionInput, SelectionOp, Selector$1 as Selector, SessionLink, SetOp, Share, Shared, Shares, Shown, SideCounts, SidecarDone, SidecarLine, SidecarLog, SidecarProgress, StoreStatus, StoreWarning, SyncLogEntry, SyncLogResult, SyncReconcileResult, Target, Thinning, UpdateAvailable, UpdateProgress, ValiCountryStatus, ValiLocation, ValiLocation_Deserialize, ValiProgress, ValueNames, ValueRecord, Via, VirtualTag, Work, WorkResult };

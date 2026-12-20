@@ -1,26 +1,3 @@
-.gradient-sidebar__presets {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-}
-
-.gradient-sidebar__preset {
-	background: none;
-	border: 2px solid transparent;
-	border-radius: var(--radius-1);
-	padding: 2px;
-	cursor: pointer;
-}
-
-.gradient-sidebar__preset--active {
-	border-color: var(--accent);
-}
-
-.gradient-sidebar__preset-bar {
-	height: 16px;
-	border-radius: 2px;
-}
-
 .gradient-sidebar__row {
 	display: flex;
 	gap: 8px;

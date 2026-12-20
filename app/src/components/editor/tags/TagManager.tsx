@@ -17,7 +17,12 @@ import {
 	type DialogProps,
 } from "@/components/primitives/Dialog";
 import { Hint } from "@/components/primitives/Hint";
-import { Field } from "@/components/primitives/Sidebar";
+import { Field, SegmentedControl } from "@/components/primitives/Sidebar";
+import { Checkbox } from "@/components/primitives/Checkbox";
+import { GradientPicker } from "@/components/primitives/GradientPicker";
+import { GRADIENTS, gradientSpread, reverseStops } from "@/lib/util/gradient";
+import { Gradients } from "@/store/gradients";
+import { rgbToHex } from "@/lib/util/color";
 import { SuggestInput } from "@/components/primitives/SuggestInput";
 import { ToolBlock } from "@/components/primitives/ToolBlock";
 import { Button } from "@/components/primitives/Button";
@@ -35,8 +40,11 @@ import { TagTreeView, type TagTreeHandle } from "./TagTree";
 import {
 	cascadeRename,
 	collectOccupiedPaths,
+	inDisplayOrder,
 	syncAliasSegments,
+	useTagTree,
 	type TagTreeNode,
+	type TagTreeSource,
 	type TagMoveResult,
 } from "./tagTreeModel";
 import { t } from "@/lib/i18n";
@@ -137,16 +145,20 @@ export function TagManager() {
 		[commit],
 	);
 
-	// Stamp `color` onto `tagIds`, and with a `root` onto every folder node at or under it too.
-	const recolor = (tagIds: number[], root: string | null, color: string) => {
-		const tagColors = tagIds.map((id) => ({ id, color }));
+	// Stamp each tag's color, and with a `root` give every folder at or under it the color of
+	// the first tag in `tagColors` that lies inside it.
+	const recolor = (root: string | null, tagColors: Pick<Tag, "id" | "color">[]) => {
 		if (root == null) return commit({ tags: tagColors });
+		const nameOf = new Map(tags.map((t) => [t.id, t.name]));
 		const nextVT = { ...virtualTags };
-		for (const t of tags) {
-			const parts = t.name.split("/");
+		const stamped = new Set<string>();
+		for (const { id, color } of tagColors) {
+			const parts = (nameOf.get(id) ?? "").split("/");
 			for (let i = 1; i < parts.length; i++) {
 				const folder = parts.slice(0, i).join("/");
-				if (isAtOrUnder(folder, root)) nextVT[folder] = { ...nextVT[folder], color };
+				if (!isAtOrUnder(folder, root) || stamped.has(folder)) continue;
+				stamped.add(folder);
+				nextVT[folder] = { ...nextVT[folder], color };
 			}
 		}
 		commit({ tags: tagColors, virtualTags: nextVT });
@@ -325,9 +337,10 @@ export function TagManager() {
 				<RecolorTagsDialog
 					open
 					color={tags.find((t) => t.id === recoloring.tagIds[0])?.color ?? "#888888"}
-					count={recoloring.tagIds.length}
-					onSave={(color) => {
-						recolor(recoloring.tagIds, recoloring.root, color);
+					tagIds={recoloring.tagIds}
+					source={{ tags, split: tagViewMode === "tree", sortMode, virtualTags, aliases }}
+					onSave={(tagColors) => {
+						recolor(recoloring.root, tagColors);
 						setRecoloring(null);
 					}}
 					onOpenChange={(open) => !open && setRecoloring(null)}
@@ -542,20 +555,59 @@ function RenameFolderDialog({
 	);
 }
 
+/** Recolor tags in one color, or spread them along a gradient in the order the tree shows them. */
 function RecolorTagsDialog({
 	open,
 	onOpenChange,
 	color,
-	count,
+	tagIds,
+	source,
 	onSave,
-}: DialogProps & { color: string; count: number; onSave: (color: string) => void }) {
+}: DialogProps & {
+	color: string;
+	tagIds: number[];
+	source: TagTreeSource;
+	onSave: (tagColors: Pick<Tag, "id" | "color">[]) => void;
+}) {
+	const [mode, setMode] = useState<"color" | "gradient">("color");
 	const [picked, setPicked] = useState(color);
+	const [gradient, setGradient] = useState("turbo");
+	const [reversed, setReversed] = useState(false);
+	const ordered = inDisplayOrder(useTagTree(source), tagIds);
+
+	const save = () => {
+		if (mode === "color") return onSave(ordered.map((id) => ({ id, color: picked })));
+		const { stops } = Gradients.find(gradient) ?? GRADIENTS[0];
+		const colors = gradientSpread(reversed ? reverseStops(stops) : stops, ordered.length);
+		onSave(ordered.map((id, i) => ({ id, color: rgbToHex(colors[i]) })));
+	};
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent title={t({ one: "Recolor {n} tag", other: "Recolor {n} tags" }, { n: count })}>
-				<DialogForm onSubmit={() => onSave(picked)}>
-					<TagColorFields color={picked} onChange={setPicked} />
+			<DialogContent
+				title={t({ one: "Recolor {n} tag", other: "Recolor {n} tags" }, { n: tagIds.length })}
+			>
+				<SegmentedControl
+					role="tabs"
+					fill
+					options={[
+						{ value: "color", label: t("Color") },
+						{ value: "gradient", label: t("Gradient") },
+					]}
+					value={mode}
+					onChange={setMode}
+				/>
+				<DialogForm onSubmit={save}>
+					{mode === "color" ? (
+						<TagColorFields color={picked} onChange={setPicked} />
+					) : (
+						<>
+							<GradientPicker value={gradient} onChange={setGradient} reversed={reversed} />
+							<Checkbox checked={reversed} onChange={(e) => setReversed(e.target.checked)}>
+								{t("Reverse")}
+							</Checkbox>
+						</>
+					)}
 					<DialogActions cancel primary={{ label: t("Save") }} />
 				</DialogForm>
 			</DialogContent>

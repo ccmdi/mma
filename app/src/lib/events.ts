@@ -46,6 +46,8 @@ const EVENT_DEFS = {
 	/** @unstable */
 	"hotkeys:changed": event<void>(),
 	/** @unstable */
+	"gradients:changed": event<void>(),
+	/** @unstable */
 	"toasts:changed": event<void>(),
 	/** @unstable */
 	"jobs:changed": event<void>(),

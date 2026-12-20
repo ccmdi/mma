@@ -6,6 +6,8 @@ import type { MapMeta } from "@/bindings.gen";
 import { pluginSetting } from "@/plugins/pluginStorage";
 import { getLocal, setLocal } from "@/lib/hooks/useLocalStorage";
 import { emit } from "@/lib/events";
+import { Gradients } from "@/store/gradients";
+import { evenStops, gradientSpread } from "@/lib/util/gradient";
 
 vi.mock("@/lib/util/log", async () => (await import("./fixtures/mocks")).logMock());
 vi.mock("../../../plugins/heatmap/node_modules/@deck.gl/aggregation-layers/dist/index.js", () => ({
@@ -68,6 +70,9 @@ beforeAll(async () => {
 				}),
 		},
 		on: () => () => {},
+		Gradients,
+		gradientSpread,
+		evenStops,
 	});
 	heatmap = await import("../../../plugins/heatmap/src/heatmap");
 });

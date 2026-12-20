@@ -3,6 +3,7 @@ import type { Tag } from "@/types";
 import {
 	rangeToggleTagIds,
 	menuTargetTagIds,
+	inDisplayOrder,
 	stepDrop,
 	collectDragBlock,
 	canDropInto,
@@ -159,6 +160,33 @@ describe("menuTargetTagIds", () => {
 			unplaced({ "F/b": 2 }),
 		);
 		expect(menuTargetTagIds(findNode(aliased, "F")!, new Set())).toEqual([1, 2]);
+	});
+});
+
+describe("inDisplayOrder", () => {
+	it("orders ids as the tree shows them, leaves above folders, collapsed folders included", () => {
+		const tree = buildTagTree(pxyzq, "name", NO_COUNTS);
+		expect(inDisplayOrder(tree, [12, 20, 10, 11])).toEqual([20, 10, 11, 12]);
+	});
+
+	it("follows the sort mode", () => {
+		const counts = { tags: { 1: 1, 2: 9, 3: 5 }, folders: new Map() };
+		expect(inDisplayOrder(buildTagTree(abc, "amount", counts), [1, 2, 3])).toEqual([2, 3, 1]);
+	});
+
+	it("names an aliased tag once, at its first place", () => {
+		const aliased = buildTagTree(
+			[mkTag(1, "F/a"), mkTag(2, "b")],
+			"name",
+			NO_COUNTS,
+			{},
+			unplaced({ "A/b": 2 }),
+		);
+		expect(inDisplayOrder(aliased, [1, 2])).toEqual([2, 1]);
+	});
+
+	it("leaves out ids the tree does not hold", () => {
+		expect(inDisplayOrder(buildTagTree(abc, "name", NO_COUNTS), [3, 99, 1])).toEqual([1, 3]);
 	});
 });
 

@@ -1,24 +1,9 @@
-import type { FieldDef, KeySpec, PartitionBucket, RGB, SelectionInput } from "@/bindings.gen";
+import type { FieldDef, KeySpec, PartitionBucket, SelectionInput } from "@/bindings.gen";
 
 import { ymOrdinal } from "@/lib/util/date";
+import { colorAt, type GradientStop } from "@/lib/util/gradient";
 import { partitionLabel } from "@/lib/util/format";
 import { selection } from "@/store/selections";
-
-export function lerp(a: RGB, b: RGB, t: number): RGB {
-	return [
-		Math.round(a[0] + (b[0] - a[0]) * t),
-		Math.round(a[1] + (b[1] - a[1]) * t),
-		Math.round(a[2] + (b[2] - a[2]) * t),
-	];
-}
-
-export function gradientColor(stops: RGB[], t: number): RGB {
-	if (t <= 0) return stops[0];
-	if (t >= 1) return stops[stops.length - 1];
-	const segment = t * (stops.length - 1);
-	const i = Math.floor(segment);
-	return lerp(stops[i], stops[Math.min(i + 1, stops.length - 1)], segment - i);
-}
 
 export function isNumericField(def: FieldDef | undefined): boolean {
 	if (!def) return false;
@@ -44,7 +29,7 @@ export function colorPartition(
 		fieldKey: string;
 		fieldType: string | undefined;
 		spec: KeySpec;
-		stops: RGB[];
+		stops: GradientStop[];
 		narrowed: boolean;
 		ordinal: boolean;
 		eqFilter: boolean;
@@ -73,7 +58,7 @@ export function colorPartition(
 	}
 
 	return groups.map((g, i): SelectionInput => {
-		const color = gradientColor(stops, ts[i]);
+		const color = colorAt(stops, ts[i]);
 		if (!narrowed && g.bin) {
 			const [lo, hi] = g.bin;
 			const test = { op: "between", lo, hi } as const;

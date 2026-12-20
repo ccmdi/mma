@@ -6,6 +6,7 @@ import { ColorPicker, RgbPicker } from "./ColorPicker";
 import { ConfirmButton } from "./ConfirmButton";
 import { CoverageBar } from "./CoverageBar";
 import { DatePicker } from "./DatePicker";
+import { GradientPicker } from "./GradientPicker";
 import {
 	ConfirmDialog,
 	Dialog,
@@ -49,6 +50,7 @@ export const ui = {
 	ConfirmButton,
 	CoverageBar,
 	DatePicker,
+	GradientPicker,
 	ConfirmDialog,
 	Dialog,
 	DialogActions,

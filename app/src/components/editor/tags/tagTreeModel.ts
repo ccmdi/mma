@@ -293,6 +293,14 @@ export function rangeToggleTagIds(
 	return [...ids];
 }
 
+/** `ids` in the order `tree` shows them, each once, collapsed folders included. */
+export function inDisplayOrder(tree: TagTreeNode[], ids: readonly number[]): number[] {
+	const wanted = new Set(ids);
+	return [
+		...new Set(Tree.walk(tree).flatMap((n) => (n.tag && wanted.has(n.tag.id) ? [n.tag.id] : []))),
+	];
+}
+
 /** Tags a context menu on `node` acts on: every selected tag when the row reads as selected,
  *  otherwise just the node's subtree. A selected folder always brings its subtree. */
 export function menuTargetTagIds(node: TagTreeNode, selectedTagIds: ReadonlySet<number>): number[] {

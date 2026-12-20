@@ -50,17 +50,42 @@ function open(map) {
 	for (const binding of bindings) binding.detach = map ? binding.attach(map) : undefined;
 }
 
-const setting = (fallback) => {
-	const s = { get: () => fallback, set: () => {}, on: () => () => {}, use: () => [fallback] };
+const stored = new Map();
+const setting = (key, fallback) => {
+	stored.set(key, { value: fallback, listeners: new Set() });
+	const s = {
+		get: () => stored.get(key).value,
+		set: (value) => {
+			stored.get(key).value = value;
+			for (const listener of stored.get(key).listeners) listener();
+		},
+		on: (listener) => {
+			stored.get(key).listeners.add(listener);
+			return () => stored.get(key).listeners.delete(listener);
+		},
+		use: () => [stored.get(key).value],
+	};
 	return { ...s, perMap: () => s };
 };
+const listeners = new Map();
+const emit = (event) => listeners.get(event)?.forEach((listener) => listener());
+let made = [];
+const ramp = (id, shade) => ({
+	id,
+	name: id,
+	stops: [
+		{ color: [0, 0, 0], pos: 0 },
+		{ color: [shade, shade, shade], pos: 1 },
+	],
+});
 
 let plugin;
 globalThis.MMA = {
 	registerPlugin: (p) => {
 		plugin = p;
 	},
-	pluginSetting: (_id, key, fallback) => setting(key === "layers" ? [{ visible: true }] : fallback),
+	pluginSetting: (_id, key, fallback) =>
+		setting(key, key === "layers" ? [{ visible: true }] : fallback),
 	Scene: {
 		positions: () => ({ ids: [1], positions: [2, 1] }),
 		selected: () => new Set(),
@@ -70,7 +95,17 @@ globalThis.MMA = {
 	Store: { use: () => 0 },
 	MapHost,
 	selectorForPick: () => ({ type: "Everything" }),
-	on: () => () => {},
+	on: (event, listener) => {
+		listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
+		return () => listeners.get(event).delete(listener);
+	},
+	Gradients: {
+		custom: () => made,
+		find: (id, others = []) =>
+			[ramp("classic", 255), ...made, ...others].find((g) => g.id === id),
+	},
+	gradientSpread: (stops, n) => Array.from({ length: n }, () => stops[0].color),
+	evenStops: (colors) => colors.map((color, i) => ({ color, pos: i / (colors.length - 1) })),
 	ui: {},
 };
 
@@ -109,6 +144,29 @@ test("turns on before any map is open and draws once one opens", async () => {
 	const off = plugin.activate();
 	const map = fakeMap();
 	open(map);
+	await settle();
+	assert.equal(map.overlays[0].layers.length, 1);
+	off();
+	open(null);
+});
+
+test("keeps a copy of a gradient made on this device with the map, and keeps it once it is deleted here", async () => {
+	const map = fakeMap();
+	open(map);
+	const off = plugin.activate();
+	made = [ramp("mine", 100)];
+	const layers = stored.get("layers");
+	layers.value = [{ visible: true, gradientId: "mine" }];
+	layers.listeners.forEach((listener) => listener());
+	assert.deepEqual(stored.get("gradients").value, [ramp("mine", 100)]);
+
+	made = [ramp("mine", 200)];
+	emit("gradients:changed");
+	assert.deepEqual(stored.get("gradients").value, [ramp("mine", 200)]);
+
+	made = [];
+	emit("gradients:changed");
+	assert.deepEqual(stored.get("gradients").value, [ramp("mine", 200)]);
 	await settle();
 	assert.equal(map.overlays[0].layers.length, 1);
 	off();

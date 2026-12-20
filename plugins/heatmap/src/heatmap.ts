@@ -1,16 +1,9 @@
 import { HeatmapLayer } from "@deck.gl/aggregation-layers";
-import type { DeckOverlayHandle, LatLng, SelectorPick } from "mma-plugin-types";
-import {
-  DEFAULT_GRADIENT_ID,
-  isBuiltinGradient,
-  newCustomGradient,
-  normalizeGradient,
-  resolveGradient,
-  sampleColorRange,
-  type HeatmapGradient,
-} from "./gradients";
+import type { DeckOverlayHandle, Gradient, LatLng, SelectorPick } from "mma-plugin-types";
+import { DEFAULT_GRADIENT_ID, normalizeGradient } from "./gradients";
 
-const { pluginSetting, Scene, Query, MapHost, selectorForPick, on } = MMA;
+const { pluginSetting, Scene, Query, MapHost, selectorForPick, on, Gradients, gradientSpread } =
+  MMA;
 
 export interface HeatmapLayerSettings {
   id: string;
@@ -34,7 +27,7 @@ export const LAYER_DEFAULTS: Omit<HeatmapLayerSettings, "id" | "source"> = {
 
 const project = {
   layers: pluginSetting<Partial<HeatmapLayerSettings>[]>("heatmap", "layers", []).perMap(),
-  gradients: pluginSetting<HeatmapGradient[]>("heatmap", "gradients", []).perMap(),
+  gradients: pluginSetting<Gradient[]>("heatmap", "gradients", []).perMap(),
 };
 
 function defaultSource(): SelectorPick {
@@ -77,14 +70,27 @@ function migrateLayer(stored: Partial<HeatmapLayerSettings>): HeatmapLayerSettin
 const layersIn = (stored: Partial<HeatmapLayerSettings>[]): HeatmapLayerSettings[] =>
   stored.length ? stored.map(migrateLayer) : [{ ...FIRST_LAYER, visible: false }];
 
-const gradientsIn = (stored: HeatmapGradient[]): HeatmapGradient[] =>
-  stored.map(normalizeGradient);
-
 const layers = () => layersIn(project.layers.get());
-const customGradients = () => gradientsIn(project.gradients.get());
+const carried = () => project.gradients.get().map(normalizeGradient);
 
 export const useLayers = () => layersIn(project.layers.use()[0]);
-export const useCustomGradients = () => gradientsIn(project.gradients.use()[0]);
+/** The gradients this map carries: copies of the ones its layers have used. */
+export const useCarriedGradients = () => project.gradients.use()[0].map(normalizeGradient);
+
+/** Keep a copy of each gradient a layer uses with the map, so the heatmap draws the same
+ *  where that gradient was never made. */
+function carryGradients() {
+  const held = carried();
+  const next = [...held];
+  for (const id of new Set(layers().map((l) => l.gradientId))) {
+    const mine = Gradients.custom().find((g) => g.id === id);
+    if (!mine) continue;
+    const at = next.findIndex((g) => g.id === id);
+    if (at < 0) next.push(mine);
+    else next[at] = mine;
+  }
+  if (JSON.stringify(next) !== JSON.stringify(held)) project.gradients.set(next);
+}
 
 function editLayers(edit: (layers: HeatmapLayerSettings[]) => HeatmapLayerSettings[]) {
   project.layers.set(edit(layers()));
@@ -109,40 +115,6 @@ export function resetProject() {
   project.gradients.set([]);
 }
 
-/** Adds an editable copy of `from` and points `layerId` at it. Returns the new gradient. */
-export function addCustomGradient(
-  layerId: string,
-  from: HeatmapGradient,
-): HeatmapGradient {
-  const gradient = newCustomGradient(from);
-  project.gradients.set([...customGradients(), gradient]);
-  editLayers((ls) =>
-    ls.map((l) => (l.id === layerId ? { ...l, gradientId: gradient.id } : l)),
-  );
-  return gradient;
-}
-
-export function updateCustomGradient(
-  id: string,
-  patch: Partial<Omit<HeatmapGradient, "id">>,
-) {
-  if (isBuiltinGradient(id)) return;
-  project.gradients.set(
-    customGradients().map((g) => (g.id === id ? { ...g, ...patch } : g)),
-  );
-}
-
-export function removeCustomGradient(id: string) {
-  project.gradients.set(customGradients().filter((g) => g.id !== id));
-  // Layers always point at a gradient that exists, so the swatch grid can't end up
-  // with nothing selected.
-  editLayers((ls) =>
-    ls.map((l) =>
-      l.gradientId === id ? { ...l, gradientId: DEFAULT_GRADIENT_ID } : l,
-    ),
-  );
-}
-
 async function sourceData(source: SelectorPick): Promise<LatLng[]> {
   // "all" skips the resolve entirely: no id set means no filtering.
   const ids =
@@ -165,7 +137,7 @@ async function rebuild() {
   const token = ++rebuildToken;
 
   const visible = layers().filter((l) => l.visible);
-  const gradients = customGradients();
+  const gradients = carried();
   const datas = await Promise.all(visible.map((l) => sourceData(l.source)));
   if (token !== rebuildToken || !overlay) return;
 
@@ -180,8 +152,9 @@ async function rebuild() {
         intensity: l.intensity,
         threshold: l.threshold,
         opacity: l.opacity,
-        colorRange: sampleColorRange(
-          resolveGradient(l.gradientId, gradients).stops,
+        colorRange: gradientSpread(
+          (Gradients.find(l.gradientId, gradients) ?? Gradients.find(DEFAULT_GRADIENT_ID)!).stops,
+          32,
         ),
         debounceTimeout: 100,
       }),
@@ -207,7 +180,11 @@ export function init(): () => void {
       };
     }),
     on("scene:changed", rebuildSoon),
-    project.layers.on(() => void rebuild()),
+    on("gradients:changed", carryGradients),
+    project.layers.on(() => {
+      carryGradients();
+      void rebuild();
+    }),
     project.gradients.on(() => void rebuild()),
   ];
 
