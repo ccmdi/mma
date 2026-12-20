@@ -4480,12 +4480,13 @@ ui.DialogContent(
 ```ts
 ui.DialogForm(
   props: Omit<ComponentPropsWithRef<"form">, "onSubmit"> & {
-    onSubmit: () => void;
+    onSubmit: () => unknown;
   },
 ): react.JSX.Element
 ```
 
 A dialog body laid out as a column that runs `onSubmit` when submitted, Enter included.
+While an async `onSubmit` runs, the form cannot be submitted again.
 
 #### ui.DialogTrigger
 

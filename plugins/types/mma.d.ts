@@ -6987,6 +6987,7 @@ declare function ConfirmDialog({ open, onOpenChange, title, message, confirmLabe
     /** Disables both buttons while the action runs. */
     busy?: boolean;
     size?: DialogSize;
+ *  While an async `onSubmit` runs, the form cannot be submitted again.
     onConfirm: () => void;
     children?: ReactNode;
 }): react.JSX.Element;
@@ -7005,7 +7006,7 @@ declare function PromptDialog({ open, onOpenChange, title, value, onChange, plac
     /** Selects the whole value when the field gains focus. */
     selectOnFocus?: boolean;
     size?: DialogSize;
-    onSubmit: () => void;
+    onSubmit: () => unknown;
     /** Extra content between the field and the buttons. */
     children?: ReactNode;
 }): react.JSX.Element;

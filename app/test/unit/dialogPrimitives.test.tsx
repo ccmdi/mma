@@ -182,6 +182,37 @@ describe("DialogForm", () => {
 		expect(event.defaultPrevented).toBe(true);
 		expect(onSubmit).toHaveBeenCalledOnce();
 	});
+
+	it("refuses a second submit and disables its button until an async onSubmit settles", async () => {
+		const done = Promise.withResolvers<void>();
+		const onSubmit = vi.fn(() => done.promise);
+		mount(
+			<InDialog>
+				<DialogForm onSubmit={onSubmit}>
+					<DialogActions primary={{ label: "Go" }} />
+				</DialogForm>
+			</InDialog>,
+		);
+		const submit = () =>
+			act(() => {
+				document
+					.querySelector("form")!
+					.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+			});
+
+		submit();
+		submit();
+		expect(onSubmit).toHaveBeenCalledOnce();
+		expect(button("Go").disabled).toBe(true);
+
+		await act(async () => {
+			done.resolve();
+			await done.promise;
+		});
+		expect(button("Go").disabled).toBe(false);
+		submit();
+		expect(onSubmit).toHaveBeenCalledTimes(2);
+	});
 });
 
 describe("PromptDialog", () => {

@@ -16,8 +16,11 @@ import { TextInput } from "@/components/primitives/TextInput";
 import { mdiClose } from "@mdi/js";
 import { t } from "@/lib/i18n";
 import { IconButton } from "@/components/primitives/IconButton";
+import { useJob } from "@/lib/hooks/useJob";
+import { log } from "@/lib/util/log";
 
 const CloseContext = createContext<(() => void) | null>(null);
+const SubmittingContext = createContext(false);
 
 export const RESIZE_MS = 220;
 export const RESIZE_EASING = "cubic-bezier(0.2, 0, 0, 1)";
@@ -176,8 +179,10 @@ export interface DialogAction {
 	"data-qa"?: string;
 }
 
-function actionProps({ onClick, disabled, "data-qa": qa }: DialogAction) {
-	return { type: onClick ? "button" : "submit", onClick, disabled, "data-qa": qa } as const;
+function actionProps({ onClick, disabled, "data-qa": qa }: DialogAction, submitting: boolean) {
+	return onClick
+		? ({ type: "button", onClick, disabled, "data-qa": qa } as const)
+		: ({ type: "submit", disabled: disabled || submitting, "data-qa": qa } as const);
 }
 
 /** A dialog's footer: side content on the left, then Cancel, then the main action on the right.
@@ -199,6 +204,7 @@ export function DialogActions({
 	primary?: DialogAction & { tone?: "primary" | "destructive" };
 }) {
 	const close = useContext(CloseContext);
+	const submitting = useContext(SubmittingContext);
 	const dismiss = cancel === true ? {} : cancel;
 	return (
 		<div className="modal__actions">
@@ -215,7 +221,7 @@ export function DialogActions({
 						</ConfirmButton>
 					) : (
 						destructive && (
-							<Button variant="destructive" {...actionProps(destructive)}>
+							<Button variant="destructive" {...actionProps(destructive, submitting)}>
 								{destructive.label}
 							</Button>
 						)
@@ -233,7 +239,7 @@ export function DialogActions({
 				</Button>
 			)}
 			{primary && (
-				<Button variant={primary.tone ?? "primary"} {...actionProps(primary)}>
+				<Button variant={primary.tone ?? "primary"} {...actionProps(primary, submitting)}>
 					{primary.label}
 				</Button>
 			)}
@@ -242,21 +248,31 @@ export function DialogActions({
 }
 
 /** A dialog body laid out as a column that runs `onSubmit` when submitted, Enter included.
+ *  While an async `onSubmit` runs, the form cannot be submitted again.
  *  @unstable */
 export function DialogForm({
 	onSubmit,
 	className,
 	...props
-}: Omit<ComponentPropsWithRef<"form">, "onSubmit"> & { onSubmit: () => void }) {
+}: Omit<ComponentPropsWithRef<"form">, "onSubmit"> & { onSubmit: () => unknown }) {
+	const submit = useJob();
+	const submitting = submit.status === "loading";
 	return (
-		<form
-			{...props}
-			className={clsx("modal__stack", className)}
-			onSubmit={(e) => {
-				e.preventDefault();
-				onSubmit();
-			}}
-		/>
+		<SubmittingContext.Provider value={submitting}>
+			<form
+				{...props}
+				className={clsx("modal__stack", className)}
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (submitting) return;
+					const done = onSubmit();
+					if (!(done instanceof Promise)) return;
+					void submit
+						.run(() => done)
+						.then((ran) => ran.status === "error" && log.error("Submit failed:", ran.error));
+				}}
+			/>
+		</SubmittingContext.Provider>
 	);
 }
 
