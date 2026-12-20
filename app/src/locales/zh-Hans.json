@@ -1021,6 +1021,7 @@
 	"Reading...": "正在读取...",
 	"Reassign": "重新分配",
 	"Recent log": "最近的日志",
+	"Recolor selected tags...": "更改所选标签的颜色...",
 	"Recolor {n} tags": {
 		"other": "更改 {n} 个标签的颜色"
 	},
@@ -1045,16 +1046,18 @@
 	"Remove from all ({n} locations)": {
 		"other": "从全部移除（{n} 个位置）"
 	},
-	"Remove from selection ({n} locations)": {
-		"other": "从选择中移除（{n} 个位置）"
+	"Remove from other selections ({n} locations)": {
+		"other": "从其他选择中移除（{n} 个位置）"
 	},
 	"Remove from toolbar": "从工具栏移除",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"other": "仅从选择中移除这 {tags} 个标签（{n} 个位置）"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"other": "仅从其他选择中移除这 {tags} 个标签（{n} 个位置）"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"other": "仅从选择中移除此标签（{n} 个位置）"
+	"Remove only this tag from other selections ({n} locations)": {
+		"other": "仅从其他选择中移除此标签（{n} 个位置）"
 	},
+	"Remove selected tags": "移除所选标签",
+	"Remove selected tags from other selections": "从其他选择中移除所选标签",
 	"Remove separator": "移除分隔符",
 	"Remove this document's links from every tag": "从所有标签移除此文档的链接",
 	"Remove this tag only ({n} locations)": {
@@ -1065,8 +1068,8 @@
 	"Remove {tags} tags from all ({n} locations)": {
 		"other": "从全部移除 {tags} 个标签（{n} 个位置）"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"other": "从选择中移除 {tags} 个标签（{n} 个位置）"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"other": "从其他选择中移除 {tags} 个标签（{n} 个位置）"
 	},
 	"Removed": "已移除",
 	"Rename": "重命名",
@@ -1074,10 +1077,12 @@
 	"Rename folder": "重命名文件夹",
 	"Rename folder \"{name}\"": "重命名文件夹「{name}」",
 	"Rename folder...": "重命名文件夹...",
-	"Rename in selection": "在选择中重命名",
-	"Rename in selection ({n} locations)": {
-		"other": "在选择中重命名（{n} 个位置）"
+	"Rename in other selections": "在其他选择中重命名",
+	"Rename in other selections ({n} locations)": {
+		"other": "在其他选择中重命名（{n} 个位置）"
 	},
+	"Rename selected tags in other selections...": "在其他选择中重命名所选标签...",
+	"Rename selected tags...": "重命名所选标签...",
 	"Rename tags": "重命名标签",
 	"Rename {from} to {to} across {n} locations.": {
 		"other": "将 {from} 重命名为 {to}，影响 {n} 个位置。"
@@ -1085,8 +1090,8 @@
 	"Rename {tags} tags in all ({n} locations)": {
 		"other": "在全部中重命名 {tags} 个标签（{n} 个位置）"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"other": "在选择中重命名 {tags} 个标签（{n} 个位置）"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"other": "在其他选择中重命名 {tags} 个标签（{n} 个位置）"
 	},
 	"Rename:": "重命名：",
 	"Rendering": "渲染",

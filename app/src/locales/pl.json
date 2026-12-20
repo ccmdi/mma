@@ -1096,6 +1096,7 @@
 	"Reading...": "Odczytywanie...",
 	"Reassign": "Przypisz ponownie",
 	"Recent log": "Ostatni dziennik",
+	"Recolor selected tags...": "Zmień kolor zaznaczonych tagów...",
 	"Recolor {n} tags": {
 		"one": "Zmień kolor {n} tagu",
 		"few": "Zmień kolor {n} tagów",
@@ -1129,25 +1130,27 @@
 		"many": "Usuń ze wszystkich ({n} lokalizacji)",
 		"other": "Usuń ze wszystkich ({n} lokalizacji)"
 	},
-	"Remove from selection ({n} locations)": {
-		"one": "Usuń z zaznaczenia ({n} lokalizacja)",
-		"few": "Usuń z zaznaczenia ({n} lokalizacje)",
-		"many": "Usuń z zaznaczenia ({n} lokalizacji)",
-		"other": "Usuń z zaznaczenia ({n} lokalizacji)"
+	"Remove from other selections ({n} locations)": {
+		"one": "Usuń z innych zaznaczeń ({n} lokalizacja)",
+		"few": "Usuń z innych zaznaczeń ({n} lokalizacje)",
+		"many": "Usuń z innych zaznaczeń ({n} lokalizacji)",
+		"other": "Usuń z innych zaznaczeń ({n} lokalizacji)"
 	},
 	"Remove from toolbar": "Usuń z paska narzędzi",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"one": "Usuń tylko te tagi z zaznaczenia (tagów: {tags}, {n} lokalizacja)",
-		"few": "Usuń tylko te tagi z zaznaczenia (tagów: {tags}, {n} lokalizacje)",
-		"many": "Usuń tylko te tagi z zaznaczenia (tagów: {tags}, {n} lokalizacji)",
-		"other": "Usuń tylko te tagi z zaznaczenia (tagów: {tags}, {n} lokalizacji)"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"one": "Usuń tylko te tagi z innych zaznaczeń (tagów: {tags}, {n} lokalizacja)",
+		"few": "Usuń tylko te tagi z innych zaznaczeń (tagów: {tags}, {n} lokalizacje)",
+		"many": "Usuń tylko te tagi z innych zaznaczeń (tagów: {tags}, {n} lokalizacji)",
+		"other": "Usuń tylko te tagi z innych zaznaczeń (tagów: {tags}, {n} lokalizacji)"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"one": "Usuń tylko ten tag z zaznaczenia ({n} lokalizacja)",
-		"few": "Usuń tylko ten tag z zaznaczenia ({n} lokalizacje)",
-		"many": "Usuń tylko ten tag z zaznaczenia ({n} lokalizacji)",
-		"other": "Usuń tylko ten tag z zaznaczenia ({n} lokalizacji)"
+	"Remove only this tag from other selections ({n} locations)": {
+		"one": "Usuń tylko ten tag z innych zaznaczeń ({n} lokalizacja)",
+		"few": "Usuń tylko ten tag z innych zaznaczeń ({n} lokalizacje)",
+		"many": "Usuń tylko ten tag z innych zaznaczeń ({n} lokalizacji)",
+		"other": "Usuń tylko ten tag z innych zaznaczeń ({n} lokalizacji)"
 	},
+	"Remove selected tags": "Usuń zaznaczone tagi",
+	"Remove selected tags from other selections": "Usuń zaznaczone tagi z innych zaznaczeń",
 	"Remove separator": "Usuń separator",
 	"Remove this document's links from every tag": "Usuń linki do tego dokumentu ze wszystkich tagów",
 	"Remove this tag only ({n} locations)": {
@@ -1164,11 +1167,11 @@
 		"many": "Usuń ze wszystkich (tagów: {tags}, {n} lokalizacji)",
 		"other": "Usuń ze wszystkich (tagów: {tags}, {n} lokalizacji)"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"one": "Usuń z zaznaczenia (tagów: {tags}, {n} lokalizacja)",
-		"few": "Usuń z zaznaczenia (tagów: {tags}, {n} lokalizacje)",
-		"many": "Usuń z zaznaczenia (tagów: {tags}, {n} lokalizacji)",
-		"other": "Usuń z zaznaczenia (tagów: {tags}, {n} lokalizacji)"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"one": "Usuń z innych zaznaczeń (tagów: {tags}, {n} lokalizacja)",
+		"few": "Usuń z innych zaznaczeń (tagów: {tags}, {n} lokalizacje)",
+		"many": "Usuń z innych zaznaczeń (tagów: {tags}, {n} lokalizacji)",
+		"other": "Usuń z innych zaznaczeń (tagów: {tags}, {n} lokalizacji)"
 	},
 	"Removed": "Usunięto",
 	"Rename": "Zmień nazwę",
@@ -1176,13 +1179,15 @@
 	"Rename folder": "Zmień nazwę folderu",
 	"Rename folder \"{name}\"": "Zmień nazwę folderu \"{name}\"",
 	"Rename folder...": "Zmień nazwę folderu...",
-	"Rename in selection": "Zmień nazwę w zaznaczeniu",
-	"Rename in selection ({n} locations)": {
-		"one": "Zmień nazwę w zaznaczeniu ({n} lokalizacja)",
-		"few": "Zmień nazwę w zaznaczeniu ({n} lokalizacje)",
-		"many": "Zmień nazwę w zaznaczeniu ({n} lokalizacji)",
-		"other": "Zmień nazwę w zaznaczeniu ({n} lokalizacji)"
+	"Rename in other selections": "Zmień nazwę w innych zaznaczeniach",
+	"Rename in other selections ({n} locations)": {
+		"one": "Zmień nazwę w innych zaznaczeniach ({n} lokalizacja)",
+		"few": "Zmień nazwę w innych zaznaczeniach ({n} lokalizacje)",
+		"many": "Zmień nazwę w innych zaznaczeniach ({n} lokalizacji)",
+		"other": "Zmień nazwę w innych zaznaczeniach ({n} lokalizacji)"
 	},
+	"Rename selected tags in other selections...": "Zmień nazwy zaznaczonych tagów w innych zaznaczeniach...",
+	"Rename selected tags...": "Zmień nazwy zaznaczonych tagów...",
 	"Rename tags": "Zmień nazwy tagów",
 	"Rename {from} to {to} across {n} locations.": {
 		"one": "Zmiana nazwy z {from} na {to} w {n} lokalizacji.",
@@ -1196,11 +1201,11 @@
 		"many": "Zmień nazwę wszędzie (tagów: {tags}, {n} lokalizacji)",
 		"other": "Zmień nazwę wszędzie (tagów: {tags}, {n} lokalizacji)"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"one": "Zmień nazwę w zaznaczeniu (tagów: {tags}, {n} lokalizacja)",
-		"few": "Zmień nazwę w zaznaczeniu (tagów: {tags}, {n} lokalizacje)",
-		"many": "Zmień nazwę w zaznaczeniu (tagów: {tags}, {n} lokalizacji)",
-		"other": "Zmień nazwę w zaznaczeniu (tagów: {tags}, {n} lokalizacji)"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"one": "Zmień nazwę w innych zaznaczeniach (tagów: {tags}, {n} lokalizacja)",
+		"few": "Zmień nazwę w innych zaznaczeniach (tagów: {tags}, {n} lokalizacje)",
+		"many": "Zmień nazwę w innych zaznaczeniach (tagów: {tags}, {n} lokalizacji)",
+		"other": "Zmień nazwę w innych zaznaczeniach (tagów: {tags}, {n} lokalizacji)"
 	},
 	"Rename:": "Zmień nazwę:",
 	"Rendering": "Renderowanie",

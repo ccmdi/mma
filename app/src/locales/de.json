@@ -1046,6 +1046,7 @@
 	"Reading...": "Wird gelesen...",
 	"Reassign": "Neu zuweisen",
 	"Recent log": "Aktuelles Protokoll",
+	"Recolor selected tags...": "Ausgewählte Tags umfärben...",
 	"Recolor {n} tags": {
 		"one": "{n} Tag umfärben",
 		"other": "{n} Tags umfärben"
@@ -1073,19 +1074,21 @@
 		"one": "Von allen entfernen ({n} Standort)",
 		"other": "Von allen entfernen ({n} Standorte)"
 	},
-	"Remove from selection ({n} locations)": {
-		"one": "Aus Auswahl entfernen ({n} Standort)",
-		"other": "Aus Auswahl entfernen ({n} Standorte)"
+	"Remove from other selections ({n} locations)": {
+		"one": "Aus anderen Auswahlen entfernen ({n} Standort)",
+		"other": "Aus anderen Auswahlen entfernen ({n} Standorte)"
 	},
 	"Remove from toolbar": "Aus Werkzeugleiste entfernen",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"one": "Nur diese {tags} Tags aus Auswahl entfernen ({n} Standort)",
-		"other": "Nur diese {tags} Tags aus Auswahl entfernen ({n} Standorte)"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"one": "Nur diese {tags} Tags aus anderen Auswahlen entfernen ({n} Standort)",
+		"other": "Nur diese {tags} Tags aus anderen Auswahlen entfernen ({n} Standorte)"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"one": "Nur diesen Tag aus Auswahl entfernen ({n} Standort)",
-		"other": "Nur diesen Tag aus Auswahl entfernen ({n} Standorte)"
+	"Remove only this tag from other selections ({n} locations)": {
+		"one": "Nur diesen Tag aus anderen Auswahlen entfernen ({n} Standort)",
+		"other": "Nur diesen Tag aus anderen Auswahlen entfernen ({n} Standorte)"
 	},
+	"Remove selected tags": "Ausgewählte Tags entfernen",
+	"Remove selected tags from other selections": "Ausgewählte Tags aus anderen Auswahlen entfernen",
 	"Remove separator": "Trenner entfernen",
 	"Remove this document's links from every tag": "Links dieses Dokuments von allen Tags entfernen",
 	"Remove this tag only ({n} locations)": {
@@ -1098,9 +1101,9 @@
 		"one": "{tags} Tags von allen entfernen ({n} Standort)",
 		"other": "{tags} Tags von allen entfernen ({n} Standorte)"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"one": "{tags} Tags aus Auswahl entfernen ({n} Standort)",
-		"other": "{tags} Tags aus Auswahl entfernen ({n} Standorte)"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"one": "{tags} Tags aus anderen Auswahlen entfernen ({n} Standort)",
+		"other": "{tags} Tags aus anderen Auswahlen entfernen ({n} Standorte)"
 	},
 	"Removed": "Entfernt",
 	"Rename": "Umbenennen",
@@ -1108,11 +1111,13 @@
 	"Rename folder": "Ordner umbenennen",
 	"Rename folder \"{name}\"": "Ordner \"{name}\" umbenennen",
 	"Rename folder...": "Ordner umbenennen...",
-	"Rename in selection": "In Auswahl umbenennen",
-	"Rename in selection ({n} locations)": {
-		"one": "In Auswahl umbenennen ({n} Standort)",
-		"other": "In Auswahl umbenennen ({n} Standorte)"
+	"Rename in other selections": "In anderen Auswahlen umbenennen",
+	"Rename in other selections ({n} locations)": {
+		"one": "In anderen Auswahlen umbenennen ({n} Standort)",
+		"other": "In anderen Auswahlen umbenennen ({n} Standorte)"
 	},
+	"Rename selected tags in other selections...": "Ausgewählte Tags in anderen Auswahlen umbenennen...",
+	"Rename selected tags...": "Ausgewählte Tags umbenennen...",
 	"Rename tags": "Tags umbenennen",
 	"Rename {from} to {to} across {n} locations.": {
 		"one": "{from} an {n} Standort in {to} umbenennen.",
@@ -1122,9 +1127,9 @@
 		"one": "{tags} Tags überall umbenennen ({n} Standort)",
 		"other": "{tags} Tags überall umbenennen ({n} Standorte)"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"one": "{tags} Tags in Auswahl umbenennen ({n} Standort)",
-		"other": "{tags} Tags in Auswahl umbenennen ({n} Standorte)"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"one": "{tags} Tags in anderen Auswahlen umbenennen ({n} Standort)",
+		"other": "{tags} Tags in anderen Auswahlen umbenennen ({n} Standorte)"
 	},
 	"Rename:": "Umbenennen:",
 	"Rendering": "Rendering",

@@ -270,6 +270,7 @@ import {
 	unpannedSelector,
 	untaggedSelector,
 	withChildren,
+	withoutTags,
 } from "@/store/selections";
 import { selectorForPick, useSelectorPick } from "@/store/selectorPick";
 import {
@@ -1006,6 +1007,9 @@ type SelectionsApi = {
 	untaggedSelector: typeof untaggedSelector;
 	/** `selector` with its children replaced, keeping the shape it wraps them in. @unstable */
 	withChildren: typeof withChildren;
+	/** `selections` without the ones that pick one of `tagIds` by tag: the "other selections" an
+	 *  edit of those tags can be kept to. @unstable */
+	withoutTags: typeof withoutTags;
 };
 type SelectorPickApi = {
 	/** Convert a picker choice into the corresponding `Selector`. @unstable */
@@ -1533,6 +1537,7 @@ const mma: MMA = {
 	unpannedSelector,
 	untaggedSelector,
 	withChildren,
+	withoutTags,
 	selectorForPick,
 	useSelectorPick,
 	APP_SETTINGS,

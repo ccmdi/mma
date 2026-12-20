@@ -1050,6 +1050,7 @@
 	"Reading...": "Reading...",
 	"Reassign": "Reassign",
 	"Recent log": "Recent log",
+	"Recolor selected tags...": "Recolor selected tags...",
 	"Recolor {n} tags": {
 		"one": "Recolor {n} tag",
 		"other": "Recolor {n} tags"
@@ -1077,19 +1078,21 @@
 		"one": "Remove from all ({n} location)",
 		"other": "Remove from all ({n} locations)"
 	},
-	"Remove from selection ({n} locations)": {
-		"one": "Remove from selection ({n} location)",
-		"other": "Remove from selection ({n} locations)"
+	"Remove from other selections ({n} locations)": {
+		"one": "Remove from other selections ({n} location)",
+		"other": "Remove from other selections ({n} locations)"
 	},
 	"Remove from toolbar": "Remove from toolbar",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"one": "Remove only these {tags} tags from selection ({n} location)",
-		"other": "Remove only these {tags} tags from selection ({n} locations)"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"one": "Remove only these {tags} tags from other selections ({n} location)",
+		"other": "Remove only these {tags} tags from other selections ({n} locations)"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"one": "Remove only this tag from selection ({n} location)",
-		"other": "Remove only this tag from selection ({n} locations)"
+	"Remove only this tag from other selections ({n} locations)": {
+		"one": "Remove only this tag from other selections ({n} location)",
+		"other": "Remove only this tag from other selections ({n} locations)"
 	},
+	"Remove selected tags": "Remove selected tags",
+	"Remove selected tags from other selections": "Remove selected tags from other selections",
 	"Remove separator": "Remove separator",
 	"Remove this document's links from every tag": "Remove this document's links from every tag",
 	"Remove this tag only ({n} locations)": {
@@ -1102,9 +1105,9 @@
 		"one": "Remove {tags} tags from all ({n} location)",
 		"other": "Remove {tags} tags from all ({n} locations)"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"one": "Remove {tags} tags from selection ({n} location)",
-		"other": "Remove {tags} tags from selection ({n} locations)"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"one": "Remove {tags} tags from other selections ({n} location)",
+		"other": "Remove {tags} tags from other selections ({n} locations)"
 	},
 	"Removed": "Removed",
 	"Rename": "Rename",
@@ -1112,11 +1115,13 @@
 	"Rename folder": "Rename folder",
 	"Rename folder \"{name}\"": "Rename folder \"{name}\"",
 	"Rename folder...": "Rename folder...",
-	"Rename in selection": "Rename in selection",
-	"Rename in selection ({n} locations)": {
-		"one": "Rename in selection ({n} location)",
-		"other": "Rename in selection ({n} locations)"
+	"Rename in other selections": "Rename in other selections",
+	"Rename in other selections ({n} locations)": {
+		"one": "Rename in other selections ({n} location)",
+		"other": "Rename in other selections ({n} locations)"
 	},
+	"Rename selected tags in other selections...": "Rename selected tags in other selections...",
+	"Rename selected tags...": "Rename selected tags...",
 	"Rename tags": "Rename tags",
 	"Rename {from} to {to} across {n} locations.": {
 		"one": "Rename {from} to {to} across {n} location.",
@@ -1126,9 +1131,9 @@
 		"one": "Rename {tags} tags in all ({n} location)",
 		"other": "Rename {tags} tags in all ({n} locations)"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"one": "Rename {tags} tags in selection ({n} location)",
-		"other": "Rename {tags} tags in selection ({n} locations)"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"one": "Rename {tags} tags in other selections ({n} location)",
+		"other": "Rename {tags} tags in other selections ({n} locations)"
 	},
 	"Rename:": "Rename:",
 	"Rendering": "Rendering",

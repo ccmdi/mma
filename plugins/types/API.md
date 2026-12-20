@@ -2031,12 +2031,15 @@ Permanently delete a map and all its data. Not undoable.
 `stable` · `deprecated` · since v0.4.0
 
 ```ts
-deleteTags(tagIds: number[]): Promise<WorkResult>
+deleteTags(
+  tagIds: number[],
+  scope?: Selector | null,
+): Promise<WorkResult>
 ```
 
 **Deprecated in v0.12.0.** Use `MMA.Tag.remove`.
 
-Remove tags from every location in one undoable step.
+Remove tags from every location, or only within a selector, in one undoable step.
 Unreferenced tags are hidden; undo restores them.
 
 ### discardOpenMap
@@ -4045,10 +4048,13 @@ The color a tag named `name` is created with.
 `stable` · since v0.12.0
 
 ```ts
-Tag.remove(tagIds: number[]): Promise<WorkResult>
+Tag.remove(
+  tagIds: number[],
+  scope?: Selector | null,
+): Promise<WorkResult>
 ```
 
-Remove tags from every location in one undoable step.
+Remove tags from every location, or only within a selector, in one undoable step.
 Unreferenced tags are hidden; undo restores them.
 
 #### Tag.rename
@@ -8716,6 +8722,23 @@ withChildren<S>(selector: Selector$1<S>, children: S[]): Selector$1<S>
 ```
 
 `selector` with its children replaced, keeping the shape it wraps them in.
+
+### withoutTags
+
+`unstable` · unreleased
+
+```ts
+withoutTags(
+  selections: Selection[],
+  tagIds: readonly number[],
+): {
+  type: "Union";
+  selections: Selection[];
+}
+```
+
+`selections` without the ones that pick one of `tagIds` by tag: the "other selections" an
+edit of those tags can be kept to.
 
 ## Selector pick
 

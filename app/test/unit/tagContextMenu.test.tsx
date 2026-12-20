@@ -5,13 +5,12 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { ContextMenu } from "@base-ui-components/react/context-menu";
 
 const h = vi.hoisted(() => ({
-	deleteTags: vi.fn(async (_ids: number[]) => {}),
+	deleteTags: vi.fn(async (_ids: number[], _scope?: unknown) => {}),
 	countIn: vi.fn(async (_s: unknown) => 0),
 	openDialog: vi.fn(),
 	selectedTagIds: new Set<number>(),
 	tagCounts: {} as Record<number, number>,
 	active: [] as import("@/bindings.gen").Selection[],
-	work: vi.fn(async () => {}),
 }));
 
 vi.mock("@/store/store", async (importOriginal) => ({
@@ -33,8 +32,6 @@ vi.mock("@/store/query", async (importOriginal) => ({
 		read: (await import("./fixtures/mocks")).queryEach(h.countIn),
 	},
 }));
-
-vi.mock("@/store/edit", () => ({ Edit: { work: h.work } }));
 
 vi.mock("@/store/dialogBus", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/store/dialogBus")>()),
@@ -64,7 +61,6 @@ beforeEach(() => {
 	h.selectedTagIds = new Set();
 	h.tagCounts = {};
 	h.active = [];
-	h.work.mockClear();
 });
 
 const tree = buildTagTree(
@@ -131,14 +127,18 @@ describe("tag context menu", () => {
 
 	it("acts on every selected tag when the clicked tag is one of them", async () => {
 		h.selectedTagIds = new Set([4, 5, 6]);
+		h.active = [
+			...[4, 5, 6].map((id) => selectionFixture(tagSelector(id))),
+			selectionFixture({ type: "Manual", locations: [1, 2] }),
+		];
 		countFor([4, 5, 6], 9);
 		const items = await openMenu(node("c"));
 		expect(items.map((i) => i.textContent)).toEqual([
 			"Remove 3 tags from all (9 locations)",
-			"Remove 3 tags from selection (0 locations)",
-			"Remove only this tag from selection (0 locations)",
+			"Remove 3 tags from other selections (0 locations)",
+			"Remove only this tag from other selections (0 locations)",
 			"Rename 3 tags in all (9 locations)",
-			"Rename 3 tags in selection (0 locations)",
+			"Rename 3 tags in other selections (0 locations)",
 			"Recolor 3 tags...",
 		]);
 
@@ -165,11 +165,16 @@ describe("tag context menu", () => {
 		const labels = (await openMenu(node("V"))).map((i) => i.textContent);
 		expect(labels).toEqual([
 			"Remove from all (0 locations)",
-			"Remove from selection (0 locations)",
-			"Rename in selection (0 locations)",
 			"Recolor 2 tags...",
 			"Rename folder...",
 		]);
+	});
+
+	it("offers the other-selections items only while something else is selected", async () => {
+		h.active = [selectionFixture({ type: "Manual", locations: [1, 2] })];
+		const labels = (await openMenu(node("c"))).map((i) => i.textContent);
+		expect(labels).toContain("Remove from other selections (0 locations)");
+		expect(labels).toContain("Rename in other selections (0 locations)");
 	});
 
 	it("renames every selected tag within the rest of the selection, merging them", async () => {
@@ -178,7 +183,9 @@ describe("tag context menu", () => {
 		h.active = [...[4, 5, 6].map((id) => selectionFixture(tagSelector(id))), manual];
 		h.countIn.mockResolvedValue(2);
 		const items = await openMenu(node("c"));
-		act(() => items.find((i) => i.textContent?.startsWith("Rename 3 tags in selection"))!.click());
+		act(() =>
+			items.find((i) => i.textContent?.startsWith("Rename 3 tags in other selections"))!.click(),
+		);
 		expect(h.openDialog).toHaveBeenCalledWith("rename-tags", {
 			tagIds: [4, 5, 6],
 			name: "c",
@@ -210,16 +217,12 @@ describe("tag context menu", () => {
 		expect(h.deleteTags).toHaveBeenCalledWith([4]);
 	});
 
-	it("never counts the targets' own selections as the selection", async () => {
+	it("never counts the targets' own selections as other selections", async () => {
 		h.selectedTagIds = new Set([4, 5, 6]);
 		h.active = [4, 5, 6].map((id) => selectionFixture(tagSelector(id)));
-		h.countIn.mockImplementation(async (s) =>
-			JSON.stringify(s) === JSON.stringify(any()) ? 0 : 5,
-		);
-		const items = await openMenu(node("c"));
-		const fromSelection = items.find((i) => i.textContent?.includes("from selection"))!;
-		expect(fromSelection.textContent).toBe("Remove 3 tags from selection (0 locations)");
-		expect(fromSelection.hasAttribute("data-disabled")).toBe(true);
+		const labels = (await openMenu(node("c"))).map((i) => i.textContent);
+		expect(labels.some((label) => label?.startsWith("Remove 3 tags from other"))).toBe(false);
+		expect(labels.some((label) => label?.startsWith("Rename 3 tags in other"))).toBe(false);
 	});
 
 	it("removes only the clicked tag from the rest of the selection", async () => {
@@ -234,15 +237,10 @@ describe("tag context menu", () => {
 		);
 		const items = await openMenu(node("c"));
 		const onlyThis = items.find(
-			(i) => i.textContent === "Remove only this tag from selection (3 locations)",
+			(i) => i.textContent === "Remove only this tag from other selections (3 locations)",
 		)!;
 		act(() => onlyThis.click());
-		expect(h.work).toHaveBeenCalledWith(scope, {
-			kind: "listSet",
-			key: "tags",
-			add: [],
-			remove: [4],
-		});
+		expect(h.deleteTags).toHaveBeenCalledWith([4], scope);
 	});
 
 	it("removes the targets from the rest of the selection only", async () => {
@@ -256,14 +254,9 @@ describe("tag context menu", () => {
 		);
 		const items = await openMenu(node("c"));
 		const fromSelection = items.find(
-			(i) => i.textContent === "Remove 3 tags from selection (2 locations)",
+			(i) => i.textContent === "Remove 3 tags from other selections (2 locations)",
 		)!;
 		act(() => fromSelection.click());
-		expect(h.work).toHaveBeenCalledWith(scope, {
-			kind: "listSet",
-			key: "tags",
-			add: [],
-			remove: [4, 5, 6],
-		});
+		expect(h.deleteTags).toHaveBeenCalledWith([4, 5, 6], scope);
 	});
 });

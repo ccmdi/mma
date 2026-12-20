@@ -1021,6 +1021,7 @@
 	"Reading...": "読み込み中...",
 	"Reassign": "再割り当て",
 	"Recent log": "最近のログ",
+	"Recolor selected tags...": "選択したタグの色を変更...",
 	"Recolor {n} tags": {
 		"other": "{n} 個のタグの色を変更"
 	},
@@ -1045,16 +1046,18 @@
 	"Remove from all ({n} locations)": {
 		"other": "すべてから削除（{n} 地点）"
 	},
-	"Remove from selection ({n} locations)": {
-		"other": "選択から削除（{n} 地点）"
+	"Remove from other selections ({n} locations)": {
+		"other": "他の選択から削除（{n} 地点）"
 	},
 	"Remove from toolbar": "ツールバーから削除",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"other": "この {tags} 個のタグのみ選択から削除（{n} 地点）"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"other": "この {tags} 個のタグのみ他の選択から削除（{n} 地点）"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"other": "このタグのみ選択から削除（{n} 地点）"
+	"Remove only this tag from other selections ({n} locations)": {
+		"other": "このタグのみ他の選択から削除（{n} 地点）"
 	},
+	"Remove selected tags": "選択したタグを削除",
+	"Remove selected tags from other selections": "選択したタグを他の選択から削除",
 	"Remove separator": "区切りを削除",
 	"Remove this document's links from every tag": "このドキュメントへのリンクをすべてのタグから削除",
 	"Remove this tag only ({n} locations)": {
@@ -1065,8 +1068,8 @@
 	"Remove {tags} tags from all ({n} locations)": {
 		"other": "{tags} 個のタグをすべてから削除（{n} 地点）"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"other": "{tags} 個のタグを選択から削除（{n} 地点）"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"other": "{tags} 個のタグを他の選択から削除（{n} 地点）"
 	},
 	"Removed": "削除",
 	"Rename": "名前を変更",
@@ -1074,10 +1077,12 @@
 	"Rename folder": "フォルダー名を変更",
 	"Rename folder \"{name}\"": "フォルダー「{name}」の名前を変更",
 	"Rename folder...": "フォルダーの名前を変更...",
-	"Rename in selection": "選択内で名前を変更",
-	"Rename in selection ({n} locations)": {
-		"other": "選択内で名前を変更（{n} 地点）"
+	"Rename in other selections": "他の選択内で名前を変更",
+	"Rename in other selections ({n} locations)": {
+		"other": "他の選択内で名前を変更（{n} 地点）"
 	},
+	"Rename selected tags in other selections...": "選択したタグを他の選択内で名前変更...",
+	"Rename selected tags...": "選択したタグの名前を変更...",
 	"Rename tags": "タグの名前を変更",
 	"Rename {from} to {to} across {n} locations.": {
 		"other": "{n} 件の地点で {from} を {to} に変更します。"
@@ -1085,8 +1090,8 @@
 	"Rename {tags} tags in all ({n} locations)": {
 		"other": "{tags} 個のタグをすべてで名前変更（{n} 地点）"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"other": "{tags} 個のタグを選択内で名前変更（{n} 地点）"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"other": "{tags} 個のタグを他の選択内で名前変更（{n} 地点）"
 	},
 	"Rename:": "名前を変更:",
 	"Rendering": "レンダリング",

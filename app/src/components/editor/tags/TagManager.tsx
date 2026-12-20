@@ -417,7 +417,7 @@ function RenameTagsDialog({
 		<PromptDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title={scope ? t("Rename in selection") : t("Rename tags")}
+			title={scope ? t("Rename in other selections") : t("Rename tags")}
 			value={name}
 			onChange={setName}
 			submitLabel={t("Rename")}

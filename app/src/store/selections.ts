@@ -143,6 +143,19 @@ export function tagIdOf(selector: Selector): number | null {
 	return member?.field === "tags" ? member.id : null;
 }
 
+/** `selections` without the ones that pick one of `tagIds` by tag: the "other selections" an
+ *  edit of those tags can be kept to. @api @unstable */
+export function withoutTags(
+	selections: Selection[],
+	tagIds: readonly number[],
+): { type: "Union"; selections: Selection[] } {
+	const own = new Set(tagIds);
+	return {
+		type: "Union",
+		selections: selections.filter((s) => !own.has(tagIdOf(s.selector) ?? -1)),
+	};
+}
+
 /** A selector with its parts' keys and colors dropped and its fields in a fixed order, so two
  *  selectors that select the same way compare equal. */
 function selectorShape(value: unknown): unknown {

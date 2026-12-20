@@ -1071,6 +1071,7 @@
 	"Reading...": "Leyendo...",
 	"Reassign": "Reasignar",
 	"Recent log": "Registro reciente",
+	"Recolor selected tags...": "Cambiar el color de las etiquetas seleccionadas...",
 	"Recolor {n} tags": {
 		"one": "Cambiar el color de {n} etiqueta",
 		"many": "Cambiar el color de {n} etiquetas",
@@ -1101,22 +1102,24 @@
 		"many": "Quitar de todas ({n} ubicaciones)",
 		"other": "Quitar de todas ({n} ubicaciones)"
 	},
-	"Remove from selection ({n} locations)": {
-		"one": "Quitar de la selección ({n} ubicación)",
-		"many": "Quitar de la selección ({n} ubicaciones)",
-		"other": "Quitar de la selección ({n} ubicaciones)"
+	"Remove from other selections ({n} locations)": {
+		"one": "Quitar de otras selecciones ({n} ubicación)",
+		"many": "Quitar de otras selecciones ({n} ubicaciones)",
+		"other": "Quitar de otras selecciones ({n} ubicaciones)"
 	},
 	"Remove from toolbar": "Quitar de la barra de herramientas",
-	"Remove only these {tags} tags from selection ({n} locations)": {
-		"one": "Quitar solo estas {tags} etiquetas de la selección ({n} ubicación)",
-		"many": "Quitar solo estas {tags} etiquetas de la selección ({n} ubicaciones)",
-		"other": "Quitar solo estas {tags} etiquetas de la selección ({n} ubicaciones)"
+	"Remove only these {tags} tags from other selections ({n} locations)": {
+		"one": "Quitar solo estas {tags} etiquetas de otras selecciones ({n} ubicación)",
+		"many": "Quitar solo estas {tags} etiquetas de otras selecciones ({n} ubicaciones)",
+		"other": "Quitar solo estas {tags} etiquetas de otras selecciones ({n} ubicaciones)"
 	},
-	"Remove only this tag from selection ({n} locations)": {
-		"one": "Quitar solo esta etiqueta de la selección ({n} ubicación)",
-		"many": "Quitar solo esta etiqueta de la selección ({n} ubicaciones)",
-		"other": "Quitar solo esta etiqueta de la selección ({n} ubicaciones)"
+	"Remove only this tag from other selections ({n} locations)": {
+		"one": "Quitar solo esta etiqueta de otras selecciones ({n} ubicación)",
+		"many": "Quitar solo esta etiqueta de otras selecciones ({n} ubicaciones)",
+		"other": "Quitar solo esta etiqueta de otras selecciones ({n} ubicaciones)"
 	},
+	"Remove selected tags": "Quitar etiquetas seleccionadas",
+	"Remove selected tags from other selections": "Quitar etiquetas seleccionadas de otras selecciones",
 	"Remove separator": "Quitar el separador",
 	"Remove this document's links from every tag": "Quitar los enlaces de este documento de todas las etiquetas",
 	"Remove this tag only ({n} locations)": {
@@ -1131,10 +1134,10 @@
 		"many": "Quitar {tags} etiquetas de todas ({n} ubicaciones)",
 		"other": "Quitar {tags} etiquetas de todas ({n} ubicaciones)"
 	},
-	"Remove {tags} tags from selection ({n} locations)": {
-		"one": "Quitar {tags} etiquetas de la selección ({n} ubicación)",
-		"many": "Quitar {tags} etiquetas de la selección ({n} ubicaciones)",
-		"other": "Quitar {tags} etiquetas de la selección ({n} ubicaciones)"
+	"Remove {tags} tags from other selections ({n} locations)": {
+		"one": "Quitar {tags} etiquetas de otras selecciones ({n} ubicación)",
+		"many": "Quitar {tags} etiquetas de otras selecciones ({n} ubicaciones)",
+		"other": "Quitar {tags} etiquetas de otras selecciones ({n} ubicaciones)"
 	},
 	"Removed": "Quitado",
 	"Rename": "Renombrar",
@@ -1142,12 +1145,14 @@
 	"Rename folder": "Renombrar la carpeta",
 	"Rename folder \"{name}\"": "Renombrar la carpeta \"{name}\"",
 	"Rename folder...": "Renombrar carpeta...",
-	"Rename in selection": "Renombrar en la selección",
-	"Rename in selection ({n} locations)": {
-		"one": "Renombrar en la selección ({n} ubicación)",
-		"many": "Renombrar en la selección ({n} ubicaciones)",
-		"other": "Renombrar en la selección ({n} ubicaciones)"
+	"Rename in other selections": "Renombrar en otras selecciones",
+	"Rename in other selections ({n} locations)": {
+		"one": "Renombrar en otras selecciones ({n} ubicación)",
+		"many": "Renombrar en otras selecciones ({n} ubicaciones)",
+		"other": "Renombrar en otras selecciones ({n} ubicaciones)"
 	},
+	"Rename selected tags in other selections...": "Renombrar etiquetas seleccionadas en otras selecciones...",
+	"Rename selected tags...": "Renombrar etiquetas seleccionadas...",
 	"Rename tags": "Renombrar etiquetas",
 	"Rename {from} to {to} across {n} locations.": {
 		"one": "Renombrar {from} como {to} en {n} ubicación.",
@@ -1159,10 +1164,10 @@
 		"many": "Renombrar {tags} etiquetas en todo ({n} ubicaciones)",
 		"other": "Renombrar {tags} etiquetas en todo ({n} ubicaciones)"
 	},
-	"Rename {tags} tags in selection ({n} locations)": {
-		"one": "Renombrar {tags} etiquetas en la selección ({n} ubicación)",
-		"many": "Renombrar {tags} etiquetas en la selección ({n} ubicaciones)",
-		"other": "Renombrar {tags} etiquetas en la selección ({n} ubicaciones)"
+	"Rename {tags} tags in other selections ({n} locations)": {
+		"one": "Renombrar {tags} etiquetas en otras selecciones ({n} ubicación)",
+		"many": "Renombrar {tags} etiquetas en otras selecciones ({n} ubicaciones)",
+		"other": "Renombrar {tags} etiquetas en otras selecciones ({n} ubicaciones)"
 	},
 	"Rename:": "Renombrar:",
 	"Rendering": "Renderizado",

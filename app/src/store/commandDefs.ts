@@ -41,6 +41,11 @@ import {
 	mdiBookmarkCheckOutline,
 	mdiSelectAll,
 	mdiTagOffOutline,
+	mdiTagRemoveOutline,
+	mdiTagMinusOutline,
+	mdiTagEditOutline,
+	mdiTagEdit,
+	mdiPaletteOutline,
 	mdiLayersOutline,
 	mdiLayersTripleOutline,
 	mdiMapMarkerMultipleOutline,
@@ -54,6 +59,7 @@ import {
 	mdiFileDocumentOutline,
 	mdiDatabasePlusOutline,
 } from "@mdi/js";
+import type { Selector } from "@/types";
 import { registerCommand, type CommandDef } from "./commands";
 import { addSelection } from "./selections";
 import { CommitDiff } from "./commitDiff";
@@ -71,7 +77,12 @@ import { downloadBlob } from "@/lib/util/download";
 import { toggleSeenOverlay } from "@/lib/seen/seenOverlay";
 import { Review } from "@/lib/review/review";
 import { openDialog } from "./dialogBus";
-import { panoIdSelector, unpannedSelector, untaggedSelector } from "@/store/selections";
+import {
+	panoIdSelector,
+	unpannedSelector,
+	untaggedSelector,
+	withoutTags,
+} from "@/store/selections";
 import { msg } from "@/lib/i18n";
 import { cycle } from "@/types/util";
 import { Editor } from "@/store/editor";
@@ -85,6 +96,15 @@ const openMapLocation = () => {
 };
 const hasSelection = () => Scene.selected().size > 0;
 const hasAnySelections = () => SelectionList.listed().length > 0;
+const selectedTags = () => [...SelectionList.tagIds()];
+const hasSelectedTags = () => SelectionList.tagIds().size > 0;
+const othersOfSelectedTags = () => withoutTags(SelectionList.active(), selectedTags());
+const hasSelectedTagsAndOthers = () =>
+	hasSelectedTags() && othersOfSelectedTags().selections.length > 0;
+const renameSelectedTags = (scope: Selector | null) => {
+	const tagIds = selectedTags();
+	openDialog("rename-tags", { tagIds, name: Tag.get(tagIds[0])?.name ?? "", scope });
+};
 const openBulkOp = (op: string) => () => openDialog("bulk-op", op);
 const openInlinePanel = (id: string) => () => openDialog("inline-panel", id);
 
@@ -505,6 +525,44 @@ const COMMANDS = {
 		aliases: ["group by field", "metadata to tags"],
 		execute: () => openDialog("apply-field-as-tags"),
 		enabled: requiresMap,
+	},
+	"delete-selected-tags": {
+		label: msg("Remove selected tags"),
+		icon: mdiTagRemoveOutline,
+		group: msg("Tags"),
+		aliases: ["delete tags"],
+		execute: () => Tag.remove(selectedTags()),
+		enabled: hasSelectedTags,
+	},
+	"remove-selected-tags-from-other-selections": {
+		label: msg("Remove selected tags from other selections"),
+		icon: mdiTagMinusOutline,
+		group: msg("Tags"),
+		execute: () => Tag.remove(selectedTags(), othersOfSelectedTags()),
+		enabled: hasSelectedTagsAndOthers,
+	},
+	"rename-selected-tags": {
+		label: msg("Rename selected tags..."),
+		icon: mdiTagEditOutline,
+		group: msg("Tags"),
+		aliases: ["merge tags"],
+		execute: () => renameSelectedTags(null),
+		enabled: hasSelectedTags,
+	},
+	"rename-selected-tags-in-other-selections": {
+		label: msg("Rename selected tags in other selections..."),
+		icon: mdiTagEdit,
+		group: msg("Tags"),
+		aliases: ["split tag"],
+		execute: () => renameSelectedTags(othersOfSelectedTags()),
+		enabled: hasSelectedTagsAndOthers,
+	},
+	"recolor-selected-tags": {
+		label: msg("Recolor selected tags..."),
+		icon: mdiPaletteOutline,
+		group: msg("Tags"),
+		execute: () => openDialog("recolor-tags", { tagIds: selectedTags(), root: null }),
+		enabled: hasSelectedTags,
 	},
 	"assign-doclinks": {
 		label: msg("Assign document links..."),

@@ -5,7 +5,7 @@ import type { HeldValue } from "@/bindings.gen";
 import { getSettings } from "./settings";
 import { memoOnRefs } from "@/lib/util/memoOnRefs";
 import { colorForName, rgbToHex } from "@/lib/util/color";
-import { selection, tagSelector, any, all as and } from "./selections";
+import { tagSelector, any, all as and } from "./selections";
 
 export type Tag = import("@/types").Tag;
 type TagCreate = Pick<Tag, "name"> & Partial<Omit<Tag, "id" | "name" | "visible">>;
@@ -57,13 +57,16 @@ export const Tag = {
 	names: (ids: number[]): string[] => {
 		return ids.map((id) => Tag.all()[id]?.name).filter((n): n is string => n != null);
 	},
-	/** Remove tags from every location in one undoable step.
+	/** Remove tags from every location, or only within a selector, in one undoable step.
 	 * Unreferenced tags are hidden; undo restores them. */
-	remove: (tagIds: number[]) => {
-		return Edit.work(
-			{ type: "Union", selections: tagIds.map((id) => selection(tagSelector(id))) },
-			{ kind: "listSet", key: "tags", add: [], remove: tagIds },
-		);
+	remove: (tagIds: number[], scope: Selector | null = null) => {
+		const carriers = any(...tagIds.map(tagSelector));
+		return Edit.work(scope ? and(carriers, scope) : carriers, {
+			kind: "listSet",
+			key: "tags",
+			add: [],
+			remove: tagIds,
+		});
 	},
 	/** Update tag display records in one undoable edit. */
 	update: (updates: Patch<Tag>[]) => {

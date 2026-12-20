@@ -4570,9 +4570,9 @@ declare const Tag: {
     get: (id: number) => Tag | undefined;
     /** Tag names for the given ids, skipping any that no longer resolve. */
     names: (ids: number[]) => string[];
-    /** Remove tags from every location in one undoable step.
+    /** Remove tags from every location, or only within a selector, in one undoable step.
      * Unreferenced tags are hidden; undo restores them. */
-    remove: (tagIds: number[]) => Promise<WorkResult>;
+    remove: (tagIds: number[], scope?: Selector | null) => Promise<WorkResult>;
     /** Update tag display records in one undoable edit. */
     update: (updates: Patch<Tag>[]) => Promise<Mutation<ValueRecord>>;
     /** The "Default tag color" setting, or undefined when a new tag takes its name's color. */
@@ -4685,6 +4685,8 @@ declare const requiresMap: () => boolean;
 declare const requiresVersioning: () => boolean;
 declare const hasSelection: () => boolean;
 declare const hasAnySelections: () => boolean;
+declare const hasSelectedTags: () => boolean;
+declare const hasSelectedTagsAndOthers: () => boolean;
 /** Every editor command (palette entries; all are hotkey-bindable in Settings). */
 declare const COMMANDS: {
     save: {
@@ -5065,6 +5067,44 @@ declare const COMMANDS: {
         aliases: string[];
         execute: () => void;
         enabled: typeof requiresMap;
+    };
+    "delete-selected-tags": {
+        label: "Remove selected tags";
+        icon: string;
+        group: "Tags";
+        aliases: string[];
+        execute: () => Promise<WorkResult>;
+        enabled: typeof hasSelectedTags;
+    };
+    "remove-selected-tags-from-other-selections": {
+        label: "Remove selected tags from other selections";
+        icon: string;
+        group: "Tags";
+        execute: () => Promise<WorkResult>;
+        enabled: typeof hasSelectedTagsAndOthers;
+    };
+    "rename-selected-tags": {
+        label: "Rename selected tags...";
+        icon: string;
+        group: "Tags";
+        aliases: string[];
+        execute: () => void;
+        enabled: typeof hasSelectedTags;
+    };
+    "rename-selected-tags-in-other-selections": {
+        label: "Rename selected tags in other selections...";
+        icon: string;
+        group: "Tags";
+        aliases: string[];
+        execute: () => void;
+        enabled: typeof hasSelectedTagsAndOthers;
+    };
+    "recolor-selected-tags": {
+        label: "Recolor selected tags...";
+        icon: string;
+        group: "Tags";
+        execute: () => void;
+        enabled: typeof hasSelectedTags;
     };
     "assign-doclinks": {
         label: "Assign document links...";
@@ -6660,6 +6700,12 @@ declare function memberOf(selector: Selector): {
 } | null;
 /** The tag a selector names, or null when it names something else. @api @unstable */
 declare function tagIdOf(selector: Selector): number | null;
+/** `selections` without the ones that pick one of `tagIds` by tag: the "other selections" an
+ *  edit of those tags can be kept to. @api @unstable */
+declare function withoutTags(selections: Selection[], tagIds: readonly number[]): {
+    type: "Union";
+    selections: Selection[];
+};
 /** What one selection type answers about itself; optional answers default at the lookup. @unstable */
 export interface SelectionDescriptor<K extends Selector["type"]> {
     label(selector: Variant<Selector, K>, valueNames?: ValueNames): string;
@@ -8127,6 +8173,9 @@ export type SelectionsApi = {
     untaggedSelector: typeof untaggedSelector;
     /** `selector` with its children replaced, keeping the shape it wraps them in. @unstable */
     withChildren: typeof withChildren;
+    /** `selections` without the ones that pick one of `tagIds` by tag: the "other selections" an
+     *  edit of those tags can be kept to. @unstable */
+    withoutTags: typeof withoutTags;
 };
 export type SelectorPickApi = {
     /** Convert a picker choice into the corresponding `Selector`. @unstable */

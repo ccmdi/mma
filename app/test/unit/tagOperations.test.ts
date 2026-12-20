@@ -88,6 +88,18 @@ describe("tag assignment workflows", () => {
 			remove: [2],
 		});
 	});
+	it("removes tags from their carriers, or only from the carriers inside a scope", async () => {
+		const remove = { kind: "listSet", key: "tags", add: [], remove: [2, 3] };
+		await Tag.remove([2, 3]);
+		expect(Edit.work).toHaveBeenLastCalledWith(any(tagSelector(2), tagSelector(3)), remove);
+
+		const scope = { type: "Locations" as const, locations: [4, 5], name: null };
+		await Tag.remove([2, 3], scope);
+		expect(Edit.work).toHaveBeenLastCalledWith(
+			all(any(tagSelector(2), tagSelector(3)), scope),
+			remove,
+		);
+	});
 	it("avoids rewriting locations when the source already is the destination", async () => {
 		await Tag.rename([8], "destination");
 		expect(Edit.work).not.toHaveBeenCalled();
