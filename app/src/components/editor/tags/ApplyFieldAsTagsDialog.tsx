@@ -81,9 +81,8 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 	const isRange = projectionId === RANGE_ID || projectionId === COUNT_RANGE_ID;
 	const by = counted ? `len(${subjectExpr(subject)})` : subjectExpr(subject);
 	const selectedProj = projectionsForType(fieldType).find((p) => p.id === projectionId);
-	const hasTzData = fields.some((f) => f.key === "timezone");
 	const showTz = !isRange && selectedProj?.needsTz === true && fieldType === "date";
-	const useRowTz = showTz && tzLocal && hasTzData;
+	const useRowTz = showTz && tzLocal;
 	const [tzGap, setTzGap] = useState(0);
 
 	useEffect(() => {
@@ -102,8 +101,8 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 		if (!ready || !widthValid) return null;
 		if (isRange) return { kind: "numericBin", binning: { by: "width", w: Number(width) } };
 		if (projectionId === "value" || projectionId === COUNT_ID) return { kind: "value" };
-		return { kind: "datePart", part: projectionId as DatePart, tzLocal: tzLocal && hasTzData };
-	}, [ready, widthValid, isRange, width, projectionId, tzLocal, hasTzData]);
+		return { kind: "datePart", part: projectionId as DatePart, tzLocal: useRowTz };
+	}, [ready, widthValid, isRange, width, projectionId, useRowTz]);
 
 	const [loaded, setLoaded] = useState<{
 		by: string;
@@ -236,12 +235,7 @@ export function ApplyFieldAsTagsDialog({ open, onOpenChange }: DialogProps) {
 						/>
 					)}
 					{showTz && (
-						<Checkbox
-							checked={tzLocal && hasTzData}
-							disabled={!hasTzData}
-							onChange={(e) => setTzLocal(e.target.checked)}
-							title={hasTzData ? undefined : t("No locations have timezone data")}
-						>
+						<Checkbox checked={tzLocal} onChange={(e) => setTzLocal(e.target.checked)}>
 							{t("Location timezone")}
 						</Checkbox>
 					)}
