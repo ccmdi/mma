@@ -8,6 +8,7 @@ const COLOR_KEYS = [
 	"panoDotColor",
 	"polygonColor",
 	"tagFolderColor",
+	"tagColor",
 ] as const;
 
 async function loadSettings(stored: Record<string, unknown>) {

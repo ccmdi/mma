@@ -92,6 +92,7 @@ import {
 	DISCORD_PRESENCE_MODES,
 	TAG_VIEW_MODES,
 	TAG_FOLDER_COLOR_MODES,
+	TAG_COLOR_MODES,
 	POLYGON_COLOR_MODES,
 	OPACITY_TOGGLE_MODES,
 	TAG_SUGGESTION_LIMITS,
@@ -851,6 +852,18 @@ function EditingBody() {
 	return (
 		<>
 			<SettingsGroup title={t("Tags")}>
+				<SettingRow
+					label={t("Default tag color")}
+					keywords={optionLabels(TAG_COLOR_MODES)}
+					control={
+						<span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+							<SettingSelect setting="tagColorMode" options={TAG_COLOR_MODES} />
+							{s.tagColorMode === "fixed" && (
+								<SettingColor setting="tagColor" ariaLabel={t("Default tag color")} />
+							)}
+						</span>
+					}
+				/>
 				<SettingRow
 					label={t("View mode")}
 					keywords={optionLabels(TAG_VIEW_MODES)}

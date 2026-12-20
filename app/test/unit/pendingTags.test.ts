@@ -3,12 +3,9 @@ import type { Tag } from "@/types";
 
 const h = vi.hoisted(() => ({
 	records: {} as Record<number, Tag>,
-	values: vi.fn(async (_field: string, edits: unknown[]) => ({
-		keys: edits.map((_, i) => 100 + i),
-	})),
+	create: vi.fn(async (records: unknown[]) => records.map((_, i) => 100 + i)),
 }));
-vi.mock("@/store/tag", () => ({ Tag: { get: (id: number) => h.records[id] } }));
-vi.mock("@/store/edit", () => ({ Edit: { values: h.values } }));
+vi.mock("@/store/tag", () => ({ Tag: { get: (id: number) => h.records[id], create: h.create } }));
 
 const { addPendingTag, togglePendingTag, pendingTagIds } = await import("@/lib/data/tags");
 
@@ -24,7 +21,7 @@ const none = { ids: [], names: [] };
 
 beforeEach(() => {
 	h.records = { 1: urban };
-	h.values.mockClear();
+	h.create.mockClear();
 });
 
 describe("pending tags", () => {
@@ -51,12 +48,12 @@ describe("pending tags", () => {
 	it("save existing tags as their ids, so a rename while staged cannot change them", async () => {
 		h.records = { 1: { ...urban, name: "City" } };
 		expect(await pendingTagIds({ ids: [1], names: [] })).toEqual([1]);
-		expect(h.values).not.toHaveBeenCalled();
+		expect(h.create).not.toHaveBeenCalled();
 	});
 
 	it("create only the typed names on save", async () => {
 		expect(await pendingTagIds({ ids: [1], names: ["Coastal"] })).toEqual([1, 100]);
-		expect(h.values).toHaveBeenCalledWith("tags", [{ add: { id: 0, name: "Coastal" } }]);
+		expect(h.create).toHaveBeenCalledWith([{ name: "Coastal" }]);
 	});
 
 	it("leave out a staged tag deleted before save", async () => {

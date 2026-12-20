@@ -3995,7 +3995,18 @@ Per-tag location counts, keyed by numeric id.
 Tag.create(records: TagCreate[]): Promise<number[]>
 ```
 
-Get or create tag records by name and return their ids.
+Get or create tag records by name and return their ids. A tag this creates takes the
+default tag color unless it brings its own; a name the map already has is left as is.
+
+#### Tag.defaultColor
+
+`stable` · unreleased
+
+```ts
+Tag.defaultColor(): string | undefined
+```
+
+The "Default tag color" setting, or undefined when a new tag takes its name's color.
 
 #### Tag.get
 
@@ -4016,6 +4027,16 @@ Tag.names(ids: number[]): string[]
 ```
 
 Tag names for the given ids, skipping any that no longer resolve.
+
+#### Tag.newColor
+
+`stable` · unreleased
+
+```ts
+Tag.newColor(name: string): string
+```
+
+The color a tag named `name` is created with.
 
 #### Tag.remove
 
@@ -8655,6 +8676,8 @@ APP_SETTINGS: PersistedStore<{
   truncateTagPaths: boolean;
   tagFolderColorMode: TagFolderColorMode;
   tagFolderColor: RGB;
+  tagColorMode: TagColorMode;
+  tagColor: RGB;
   tagSortMode: TagSortMode;
   tagGap: number;
   borderDetail: BorderDetail;
@@ -8797,6 +8820,9 @@ DEFAULTS: {
   /** Tree view: how a colorless folder row gets its color. `direct` uses tagFolderColor; `firstChild` inherits the first own-colored descendant in display order, with tagFolderColor as the fallback for colorless subtrees. */
   tagFolderColorMode: "direct" | "firstChild";
   tagFolderColor: RGB;
+  /** The color a new tag starts in: `name` leaves it its name's color, `fixed` gives it tagColor. */
+  tagColorMode: "fixed" | "name";
+  tagColor: RGB;
   tagSortMode: TagSortMode;
   /** Gap between tag pills (px), shared by flat and tree views via `--tag-gap`. */
   tagGap: number;
@@ -9018,6 +9044,14 @@ Update one setting and persist. Emits `settings:changed`.
 
 ```ts
 SUBDIVISION_DETAILS: { readonly off: "Off"; readonly adm1: "States / provinces" }
+```
+
+### TAG_COLOR_MODES
+
+`unstable` · unreleased
+
+```ts
+TAG_COLOR_MODES: { readonly name: "By name"; readonly fixed: "Fixed color" }
 ```
 
 ### TAG_FOLDER_COLOR_MODES

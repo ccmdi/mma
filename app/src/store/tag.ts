@@ -2,8 +2,9 @@ import type { Patch, Selector } from "@/types";
 import { Store } from "./store";
 import { Edit } from "./edit";
 import type { HeldValue } from "@/bindings.gen";
+import { getSettings } from "./settings";
 import { memoOnRefs } from "@/lib/util/memoOnRefs";
-import { colorForName } from "@/lib/util/color";
+import { colorForName, rgbToHex } from "@/lib/util/color";
 import { selection, tagSelector, any, all as and } from "./selections";
 
 export type Tag = import("@/types").Tag;
@@ -71,11 +72,25 @@ export const Tag = {
 			updates.map((put) => ({ put })),
 		);
 	},
-	/** Get or create tag records by name and return their ids. */
+	/** The "Default tag color" setting, or undefined when a new tag takes its name's color. */
+	defaultColor: (): string | undefined => {
+		const { tagColorMode, tagColor } = getSettings();
+		return tagColorMode === "fixed" ? rgbToHex(tagColor) : undefined;
+	},
+	/** The color a tag named `name` is created with. */
+	newColor: (name: string): string => Tag.defaultColor() ?? colorForName(name),
+	/** Get or create tag records by name and return their ids. A tag this creates takes the
+	 *  default tag color unless it brings its own; a name the map already has is left as is. */
 	create: async (records: TagCreate[]): Promise<number[]> => {
+		const color = Tag.defaultColor();
+		const held = new Set(Object.values(Tag.all()).map((tag) => tag.name.toLowerCase()));
 		const result = await Edit.values(
 			"tags",
-			records.map((record) => ({ add: { ...record, id: 0 } })),
+			records.map((record) => ({
+				add: held.has(record.name.trim().toLowerCase())
+					? { ...record, id: 0 }
+					: { color, ...record, id: 0 },
+			})),
 		);
 		return result.keys;
 	},

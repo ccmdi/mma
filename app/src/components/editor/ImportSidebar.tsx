@@ -4,7 +4,6 @@ import { Tag } from "@/store/tag";
 import { Import } from "@/store/import";
 import { useEventValue } from "@/lib/events";
 import { fmt } from "@/lib/util/format";
-import { colorForName } from "@/lib/util/color";
 import { log } from "@/lib/util/log";
 import { trace } from "@/lib/util/debug";
 import { ConfirmDialog } from "@/components/primitives/Dialog";
@@ -110,7 +109,7 @@ export function ImportSidebar() {
 					<ul className="tag-list">
 						{preview.tags.map((rec, i) => {
 							const name = typeof rec.name === "string" ? rec.name : "";
-							const color = typeof rec.color === "string" ? rec.color : colorForName(name);
+							const color = typeof rec.color === "string" ? rec.color : Tag.newColor(name);
 							const included = !droppedFields.has("tags") && !droppedTags.has(name);
 							return (
 								<TagPill

@@ -83,6 +83,11 @@ export const TAG_FOLDER_COLOR_MODES = {
 	firstChild: msg("Inherit first child"),
 } as const;
 /** @api @unstable */
+export const TAG_COLOR_MODES = {
+	name: msg("By name"),
+	fixed: msg("Fixed color"),
+} as const;
+/** @api @unstable */
 export const OPACITY_TOGGLE_MODES = {
 	previous: msg("Last used opacity"),
 	full: msg("Full opacity"),
@@ -134,6 +139,7 @@ export type GeocodeProvider = keyof typeof GEOCODE_PROVIDERS;
 export type UnitSystem = keyof typeof UNIT_SYSTEMS;
 export type TagViewMode = keyof typeof TAG_VIEW_MODES;
 export type TagFolderColorMode = keyof typeof TAG_FOLDER_COLOR_MODES;
+export type TagColorMode = keyof typeof TAG_COLOR_MODES;
 export type OpacityToggleMode = keyof typeof OPACITY_TOGGLE_MODES;
 export type PolygonColorMode = keyof typeof POLYGON_COLOR_MODES;
 export type BorderDetail = keyof typeof BORDER_DETAILS;
@@ -232,6 +238,9 @@ export const DEFAULTS = {
 	 *  with tagFolderColor as the fallback for colorless subtrees. */
 	tagFolderColorMode: "direct" as TagFolderColorMode,
 	tagFolderColor: [136, 136, 136] as RGB,
+	/** The color a new tag starts in: `name` leaves it its name's color, `fixed` gives it tagColor. */
+	tagColorMode: "name" as TagColorMode,
+	tagColor: [136, 136, 136] as RGB,
 	tagSortMode: "default" as TagSortMode,
 	/** Gap between tag pills (px), shared by flat and tree views via `--tag-gap`. */
 	tagGap: 6 as number,

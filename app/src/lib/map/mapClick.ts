@@ -4,6 +4,7 @@ import { Location } from "@/store/location";
 import { Editor } from "@/store/editor";
 import { Query } from "@/store/query";
 import { Edit } from "@/store/edit";
+import { Tag } from "@/store/tag";
 import type { CellManager } from "@/lib/render/CellManager";
 import type { ClickMode } from "@/store/mapEmbedPrefs";
 import { boundsOfCoords } from "@/lib/geo/geo";
@@ -46,12 +47,7 @@ function zoomToPasted(bounds: Bounds | null, padding = 0) {
  *  names to tags, add, activate the last one, pan to fit. */
 export async function addParsedLocations(parsed: ParsedLocation[]) {
 	const tagNames = [...new Set(parsed.flatMap((p) => p.tags))];
-	const ids = (
-		await Edit.values(
-			"tags",
-			tagNames.map((name) => ({ add: { id: 0, name } })),
-		)
-	).keys;
+	const ids = await Tag.create(tagNames.map((name) => ({ name })));
 	const tagIdByName = new Map(tagNames.map((name, i) => [name.toLowerCase(), ids[i]]));
 	const locs = parsed.map((p) =>
 		createLocation({

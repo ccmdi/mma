@@ -2,7 +2,6 @@ import { Store } from "@/store/store";
 import { Tag } from "@/store/tag";
 import { TagPill, TagPillButton } from "@/components/primitives/TagPill";
 import { displayTagName, togglePendingTag, type PendingTags } from "@/lib/data/tags";
-import { colorForName } from "@/lib/util/color";
 
 /** One removable pill per pending tag, named from the live tag records. */
 export function PendingTagPills({
@@ -40,7 +39,7 @@ export function PendingTagPills({
 					as="li"
 					key={`name:${name}`}
 					small
-					color={colorForName(name)}
+					color={Tag.newColor(name)}
 					label={displayTagName(name)}
 					button={
 						<TagPillButton

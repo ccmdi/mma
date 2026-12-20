@@ -3,11 +3,19 @@ import type { ValueRecord } from "@/bindings.gen";
 import { Tag } from "@/store/tag";
 import { Edit } from "@/store/edit";
 import { all, any, tagSelector } from "@/store/selections";
+import { colorForName } from "@/lib/util/color";
 
-vi.mock("@/store/store", () => ({ Store: { get: () => ({ fieldValues: {} }) } }));
+const h = vi.hoisted(() => ({
+	tags: {} as Record<string, { record: Partial<ValueRecord>; count: number }>,
+	settings: { tagColorMode: "name", tagColor: [16, 32, 48] },
+}));
+vi.mock("@/store/store", () => ({ Store: { get: () => ({ fieldValues: { tags: h.tags } }) } }));
 vi.mock("@/store/edit", () => ({ Edit: { values: vi.fn(), work: vi.fn() } }));
+vi.mock("@/store/settings", () => ({ getSettings: () => h.settings }));
 
 beforeEach(() => {
+	h.tags = {};
+	h.settings.tagColorMode = "name";
 	vi.mocked(Edit.values)
 		.mockReset()
 		.mockResolvedValue({ version: 1, keys: [8] });
@@ -32,6 +40,21 @@ describe("tag record edits", () => {
 		expect(await Tag.create([{ name: "a" }, { name: "b", color: "#abc" }])).toEqual([8, 12]);
 		expect(Edit.values).toHaveBeenCalledExactlyOnceWith("tags", [
 			{ add: { id: 0, name: "a" } },
+			{ add: { id: 0, name: "b", color: "#abc" } },
+		]);
+	});
+	it("previews a new tag in the default tag color, else its name's color", () => {
+		expect(Tag.newColor("Urban")).toBe(colorForName("Urban"));
+		h.settings.tagColorMode = "fixed";
+		expect(Tag.newColor("Urban")).toBe("#102030");
+	});
+	it("creates a new tag in the default tag color, keeping a held tag's look and a given color", async () => {
+		h.settings.tagColorMode = "fixed";
+		h.tags = { 3: { record: { id: 3, name: "Urban" }, count: 0 } };
+		await Tag.create([{ name: "new" }, { name: " urban " }, { name: "b", color: "#abc" }]);
+		expect(Edit.values).toHaveBeenCalledExactlyOnceWith("tags", [
+			{ add: { id: 0, name: "new", color: "#102030" } },
+			{ add: { id: 0, name: " urban " } },
 			{ add: { id: 0, name: "b", color: "#abc" } },
 		]);
 	});

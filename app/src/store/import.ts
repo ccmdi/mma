@@ -4,6 +4,7 @@ import { Editor } from "@/store/editor";
 import { Autosave } from "@/store/autosave";
 import { Commit } from "@/store/commit";
 import { Edit } from "./edit";
+import { Tag } from "./tag";
 import { bboxTupleToBounds } from "@/types";
 import type { EditorImportPreview } from "@/bindings.gen";
 import { cmd } from "@/lib/commands";
@@ -66,12 +67,21 @@ export const Import = {
 		if (!importState.staging) return null;
 		await Autosave.waitForInflight();
 
-		const { settings, willAutoCommit } = importState.staging.preview;
-		const r = await cmd.storeImportFile(
-			droppedFields,
-			tagNames.map((n) => n.trim()).filter(Boolean),
-			droppedTags,
-		);
+		const { settings, willAutoCommit, tags } = importState.staging.preview;
+		const bulk = tagNames.map((n) => n.trim()).filter(Boolean);
+		if (Tag.defaultColor()) {
+			const fromFile = droppedFields.includes("tags")
+				? []
+				: tags.flatMap((tag) =>
+						typeof tag.name === "string" &&
+						typeof tag.color !== "string" &&
+						!droppedTags.includes(tag.name)
+							? [tag.name]
+							: [],
+					);
+			await Tag.create([...fromFile, ...bulk].map((name) => ({ name })));
+		}
+		const r = await cmd.storeImportFile(droppedFields, bulk, droppedTags);
 		Import.cancel();
 		await Mutation.settle(r.mutation);
 

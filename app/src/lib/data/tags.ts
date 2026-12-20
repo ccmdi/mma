@@ -1,5 +1,4 @@
 import { Tag } from "@/store/tag";
-import { Edit } from "@/store/edit";
 import type { TagSortMode } from "@/types";
 import { colorForName } from "@/lib/util/color";
 import { getSettings } from "@/store/settings";
@@ -56,10 +55,7 @@ export function togglePendingTag(pending: PendingTags, id: number): PendingTags 
 export async function pendingTagIds({ ids, names }: PendingTags): Promise<number[]> {
 	const live = ids.filter((id) => Tag.get(id));
 	if (!names.length) return live;
-	const { keys } = await Edit.values(
-		"tags",
-		names.map((name) => ({ add: { id: 0, name } })),
-	);
+	const keys = await Tag.create(names.map((name) => ({ name })));
 	return [...new Set([...live, ...keys])];
 }
 

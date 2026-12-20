@@ -1,5 +1,4 @@
 import { useState, useRef } from "react";
-import { Edit } from "@/store/edit";
 import type { Tag } from "@/types";
 import type { Location } from "@/bindings.gen";
 import { locDate } from "@/lib/util/format";
@@ -19,15 +18,6 @@ function serializeActive(active: Location): string {
 		? { ...editable, tags: tagIdsToNames(editable.tags, MMA.Tag.all()) }
 		: editable;
 	return JSON.stringify(display, null, 2);
-}
-
-async function resolveTagNames(names: string[]): Promise<number[]> {
-	return (
-		await Edit.values(
-			"tags",
-			names.map((name) => ({ add: { id: 0, name } })),
-		)
-	).keys;
 }
 
 export function JsonEditorPanel() {
@@ -50,7 +40,8 @@ export function JsonEditorPanel() {
 		try {
 			const parsed = JSON.parse(text) as Partial<Location>;
 			if (parsed.tags && Array.isArray(parsed.tags)) {
-				parsed.tags = await resolveTagNames(parsed.tags as unknown as string[]);
+				const names = parsed.tags as unknown as string[];
+				parsed.tags = await MMA.Tag.create(names.map((name) => ({ name })));
 			}
 			setError(null);
 			// `extra` merges key by key, so a key the text dropped must be cleared with null.

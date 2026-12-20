@@ -4535,7 +4535,12 @@ declare const Tag: {
     remove: (tagIds: number[]) => Promise<WorkResult>;
     /** Update tag display records in one undoable edit. */
     update: (updates: Patch<Tag>[]) => Promise<Mutation<ValueRecord>>;
-    /** Get or create tag records by name and return their ids. */
+    /** The "Default tag color" setting, or undefined when a new tag takes its name's color. */
+    defaultColor: () => string | undefined;
+    /** The color a tag named `name` is created with. */
+    newColor: (name: string) => string;
+    /** Get or create tag records by name and return their ids. A tag this creates takes the
+     *  default tag color unless it brings its own; a name the map already has is left as is. */
     create: (records: TagCreate[]) => Promise<number[]>;
     /** Set tag display order from an ordered list of ids. */
     reorder: (ids: number[]) => Promise<Mutation<ValueRecord>>;
@@ -5141,6 +5146,13 @@ declare const TAG_FOLDER_COLOR_MODES: {
     readonly firstChild: "Inherit first child";
 };
 /** @api @unstable */
+declare const TAG_COLOR_MODES: {
+    /** @unstable */
+    readonly name: "By name";
+    /** @unstable */
+    readonly fixed: "Fixed color";
+};
+/** @api @unstable */
 declare const OPACITY_TOGGLE_MODES: {
     /** @unstable */
     readonly previous: "Last used opacity";
@@ -5218,6 +5230,8 @@ export type UnitSystem = keyof typeof UNIT_SYSTEMS;
 export type TagViewMode = keyof typeof TAG_VIEW_MODES;
 /** @unstable */
 export type TagFolderColorMode = keyof typeof TAG_FOLDER_COLOR_MODES;
+/** @unstable */
+export type TagColorMode = keyof typeof TAG_COLOR_MODES;
 /** @unstable */
 export type OpacityToggleMode = keyof typeof OPACITY_TOGGLE_MODES;
 /** @unstable */
@@ -5376,6 +5390,10 @@ declare const DEFAULTS: {
     tagFolderColorMode: TagFolderColorMode;
     /** @unstable */
     tagFolderColor: RGB;
+    /** The color a new tag starts in: `name` leaves it its name's color, `fixed` gives it tagColor. @unstable */
+    tagColorMode: TagColorMode;
+    /** @unstable */
+    tagColor: RGB;
     /** @unstable */
     tagSortMode: TagSortMode;
     /** Gap between tag pills (px), shared by flat and tree views via `--tag-gap`. @unstable */
@@ -5489,6 +5507,9 @@ declare const APP_SETTINGS: PersistedStore<{
      *  with tagFolderColor as the fallback for colorless subtrees. */
     tagFolderColorMode: TagFolderColorMode;
     tagFolderColor: RGB;
+    /** The color a new tag starts in: `name` leaves it its name's color, `fixed` gives it tagColor. */
+    tagColorMode: TagColorMode;
+    tagColor: RGB;
     tagSortMode: TagSortMode;
     /** Gap between tag pills (px), shared by flat and tree views via `--tag-gap`. */
     tagGap: number;
@@ -8082,6 +8103,8 @@ export type SettingsApi = {
     SEEN_RESOLUTIONS: typeof SEEN_RESOLUTIONS;
     /** @unstable */
     SUBDIVISION_DETAILS: typeof SUBDIVISION_DETAILS;
+    /** @unstable */
+    TAG_COLOR_MODES: typeof TAG_COLOR_MODES;
     /** @unstable */
     TAG_FOLDER_COLOR_MODES: typeof TAG_FOLDER_COLOR_MODES;
     /** Tag-suggestion list cap stops (slider indices); 0 = unlimited ("All"). @unstable */
