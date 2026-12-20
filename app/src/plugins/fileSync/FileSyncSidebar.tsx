@@ -1,6 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { SyncSidebar } from "@/lib/sync/ui/SyncSidebar";
 import { t } from "@/lib/i18n";
+import { mapDataFilters } from "@/lib/util/tauri";
 import { controller } from "./provider";
 
 const NO_ACCOUNT = { id: null };
@@ -18,7 +19,7 @@ export function FileSyncSidebar({ onClose }: { onClose: () => void }) {
 				placeholder: t("Path or URL of a map file"),
 				browse: async () => {
 					const picked = await openDialog({
-						filters: [{ name: t("Map data"), extensions: ["json", "csv"] }],
+						filters: mapDataFilters("json", "csv"),
 					});
 					return typeof picked === "string" ? picked : null;
 				},

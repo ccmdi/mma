@@ -8,6 +8,7 @@ import { CommitDialog } from "@/components/dialogs/CommitDialog";
 import { CommitDiff } from "@/store/commitDiff";
 import { Import } from "@/store/import";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { mapDataFilters } from "@/lib/util/tauri";
 import { ExportDialog } from "@/components/dialogs/ExportDialog";
 import { VersionHistory } from "@/components/dialogs/VersionHistory";
 import { SeenDialog } from "@/components/dialogs/SeenDialog";
@@ -86,7 +87,7 @@ export function MapMetaBar() {
 	const importFile = useCallback(async () => {
 		const path = await openFileDialog({
 			multiple: false,
-			filters: [{ name: t("Map data"), extensions: ["json", "csv"] }],
+			filters: mapDataFilters("json", "csv"),
 		});
 		if (!path || typeof path !== "string") return;
 		await Import.fromPath(path);

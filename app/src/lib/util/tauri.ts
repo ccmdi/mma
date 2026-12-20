@@ -1,8 +1,15 @@
 // Utilities that reach Tauri (dialogs, IPC)
-import { save } from "@tauri-apps/plugin-dialog";
+import { save, type DialogFilter } from "@tauri-apps/plugin-dialog";
 import { cmd } from "@/lib/commands";
 import { isWeb, mmaBufUrl } from "@/lib/util/util";
 import { downloadBlob } from "@/lib/util/download";
+import { t } from "@/lib/i18n";
+
+/** The file types an import picker offers: map data with these extensions, then every file. */
+export const mapDataFilters = (...extensions: string[]): DialogFilter[] => [
+	{ name: t("Map data"), extensions },
+	{ name: t("All files"), extensions: ["*"] },
+];
 
 // In a browser (web-serve) there's no native save dialog that returns a path for the
 // backend to write to. Use the File System Access API to let the user pick a destination
