@@ -53,8 +53,8 @@ function follow(channel: Channel<ArrayBuffer> | null) {
 	drawnUpTo.reset(0, nothingApplied);
 }
 
-function onFrame(channel: Channel<ArrayBuffer>, buf: ArrayBuffer): FrameSummary | null {
-	if (channel !== following) return null;
+function onFrame(channel: Channel<ArrayBuffer>, buf: ArrayBuffer): void {
+	if (channel !== following) return;
 	const t = trace("frame", { summary: true });
 	const before = scene.overlay.version;
 	const drawn = scene.version;
@@ -74,7 +74,6 @@ function onFrame(channel: Channel<ArrayBuffer>, buf: ArrayBuffer): FrameSummary 
 		undrawn();
 		undrawn = null;
 	} else if (scene.version !== drawn) emitEvent("scene:changed");
-	return s;
 }
 
 const loads = serial();
@@ -86,16 +85,15 @@ async function doLoadScene(markerStyle: MarkerStyle, mc?: RGB): Promise<void> {
 	if (mc) Scene.setDefaultColor(...mc);
 	const t = trace("render", { summary: true });
 	const channel = new Channel<ArrayBuffer>();
-	const loaded = new Promise<void>((resolve) => {
-		channel.onmessage = (buf) => {
-			if (onFrame(channel, buf)?.replace) resolve();
-		};
-	});
+	channel.onmessage = (buf) => onFrame(channel, buf);
 	follow(channel);
+	/** Settles on the first replace frame, or when the scene stops following this channel. */
+	const loaded = drawnUpTo.reached(Infinity);
 	try {
 		await cmd.storeSubscribeFrames(channel, { markerStyle });
 		t.step("subscribe");
 		await loaded;
+		if (following !== channel) return;
 		t.step("apply");
 		mapOpen.mark("markers");
 		t.end({ cells: scene.cells.size, total: scene.totalCount });

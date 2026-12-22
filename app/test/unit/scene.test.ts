@@ -85,6 +85,21 @@ describe("Scene (single scene source)", () => {
 	});
 });
 
+describe("Scene load left before its first frame", () => {
+	it("does not hold up the next map's load", async () => {
+		const left = Scene.load("pin");
+		await vi.waitFor(() => expect(h.channels).toHaveLength(1));
+		Scene.clear();
+		void Scene.load("pin");
+		await vi.waitFor(() => expect(h.channels).toHaveLength(2));
+		await left;
+		expect(h.marks).not.toContain("markers");
+		h.channels[1].onmessage(scene([entry("s", 1, 1, 1)]));
+		await Scene.settled();
+		expect(h.marks).toContain("markers");
+	});
+});
+
 describe("Scene frames", () => {
 	/** Start a load, wait for its subscription, and answer it with the scene `buf` holds. */
 	async function load(buf: ArrayBuffer) {
