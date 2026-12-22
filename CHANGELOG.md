@@ -1,3 +1,18 @@
+## v0.13.6 - 2026-12-22
+- Recolor tags along a gradient, or make your own
+- Custom gradients are shared between Recolor tags, the Gradient plugin and the Heatmap plugin
+- Default tag color setting, for new tags and imports
+- Commands to remove, rename and recolor the selected tags
+- The tag menu's "in selection" actions are now called "in other selections", and only show when something else is selected
+- Click the position in the review bar to jump to a location number
+- Command to cycle the marker style
+- Import can pick any file type
+- Map generator: probe density setting for Coverage
+- Applying metadata as tags is faster when it makes many tags
+- Fixed applying metadata as tags silently using UTC when locations have no timezone data, they're now skipped with a warning
+- Fixed maps opening without markers after leaving a map or switching basemap while it was still loading
+- Fixed dialogs submitting twice when confirmed again while still working
+
 ## v0.13.5 - 2026-12-13
 - Compress data storage in Settings frees disk space by dropping older map versions
 - Map history takes up to 3x less disk space for new versions
