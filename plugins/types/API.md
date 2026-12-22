@@ -4005,7 +4005,7 @@ default tag color unless it brings its own; a name the map already has is left a
 
 #### Tag.defaultColor
 
-`stable` · unreleased
+`stable` · since v0.13.6
 
 ```ts
 Tag.defaultColor(): string | undefined
@@ -4035,7 +4035,7 @@ Tag names for the given ids, skipping any that no longer resolve.
 
 #### Tag.newColor
 
-`stable` · unreleased
+`stable` · since v0.13.6
 
 ```ts
 Tag.newColor(name: string): string
@@ -4578,7 +4578,7 @@ Country flag from the bundled SVG set. Renders nothing for a missing or malforme
 
 #### ui.GradientPicker
 
-`stable` · unreleased
+`stable` · since v0.13.6
 
 ```ts
 ui.GradientPicker(props: {
@@ -5234,7 +5234,7 @@ An expression reading the field `key`, whatever characters it holds.
 
 ### colorAt
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 colorAt(stops: GradientStop[], t: number): RGB
@@ -5244,7 +5244,7 @@ The color `stops` give at `t`, from 0 at the start to 1 at the end.
 
 ### evenStops
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 evenStops(colors: RGB[]): GradientStop[]
@@ -5254,7 +5254,7 @@ Stops for `colors` spaced evenly from start to end.
 
 ### GRADIENTS
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 GRADIENTS: Gradient[]
@@ -5264,7 +5264,7 @@ The built-in gradients.
 
 ### gradientSpread
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 gradientSpread(stops: GradientStop[], n: number): RGB[]
@@ -5274,7 +5274,7 @@ gradientSpread(stops: GradientStop[], n: number): RGB[]
 
 ### reverseStops
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 reverseStops(stops: GradientStop[]): GradientStop[]
@@ -5286,13 +5286,13 @@ reverseStops(stops: GradientStop[]): GradientStop[]
 
 ### Gradients
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 Color gradients: the built-in ones, and the ones made on this device.
 
 #### Gradients.add
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.add(from: Gradient): Gradient
@@ -5302,7 +5302,7 @@ Add an editable copy of `from` and return it.
 
 #### Gradients.custom
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.custom(): Gradient[]
@@ -5312,7 +5312,7 @@ The gradients made on this device.
 
 #### Gradients.find
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.find(
@@ -5325,7 +5325,7 @@ The gradient `id` names: a built-in one, one made on this device, or one of `oth
 
 #### Gradients.remove
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.remove(id: string): void
@@ -5335,7 +5335,7 @@ Delete a gradient made on this device.
 
 #### Gradients.update
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.update(id: string, patch: Partial<Omit<Gradient, "id">>): void
@@ -5345,7 +5345,7 @@ Change a gradient made on this device.
 
 #### Gradients.useCustom
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Gradients.useCustom(): Gradient[]
@@ -7846,7 +7846,7 @@ Current cursor location is in the reviewed set.
 
 #### Review.jump
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 Review.jump(index: number): Promise<void>
@@ -8725,7 +8725,7 @@ withChildren<S>(selector: Selector$1<S>, children: S[]): Selector$1<S>
 
 ### withoutTags
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 withoutTags(
@@ -9215,7 +9215,7 @@ SUBDIVISION_DETAILS: { readonly off: "Off"; readonly adm1: "States / provinces" 
 
 ### TAG_COLOR_MODES
 
-`unstable` · unreleased
+`unstable` · since v0.13.6
 
 ```ts
 TAG_COLOR_MODES: { readonly name: "By name"; readonly fixed: "Fixed color" }
